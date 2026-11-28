@@ -1,0 +1,18 @@
+CREATE TABLE Category (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    emoji TEXT NOT NULL,
+    sortOrder INTEGER NOT NULL
+);
+
+selectAll:
+SELECT * FROM Category ORDER BY sortOrder;
+
+count:
+SELECT COUNT(*) FROM Category;
+
+insert:
+INSERT INTO Category(name, emoji, sortOrder) VALUES (?, ?, ?);
+
+deleteAll:
+DELETE FROM Category;

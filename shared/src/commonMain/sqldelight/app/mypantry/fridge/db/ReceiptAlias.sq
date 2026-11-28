@@ -1,0 +1,19 @@
+CREATE TABLE ReceiptAlias (
+    rawText TEXT NOT NULL PRIMARY KEY,
+    productId INTEGER NOT NULL REFERENCES Product(id) ON DELETE CASCADE
+);
+
+upsert:
+INSERT OR REPLACE INTO ReceiptAlias(rawText, productId) VALUES (?, ?);
+
+productIdFor:
+SELECT productId FROM ReceiptAlias WHERE rawText = ?;
+
+selectAll:
+SELECT * FROM ReceiptAlias ORDER BY rawText;
+
+insertOrIgnore:
+INSERT OR IGNORE INTO ReceiptAlias(rawText, productId) VALUES (?, ?);
+
+deleteAll:
+DELETE FROM ReceiptAlias;

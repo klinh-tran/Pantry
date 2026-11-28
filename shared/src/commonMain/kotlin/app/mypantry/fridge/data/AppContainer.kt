@@ -1,0 +1,38 @@
+package app.mypantry.fridge.data
+
+import app.mypantry.fridge.data.db.DriverFactory
+import app.mypantry.fridge.data.db.createDatabase
+import app.mypantry.fridge.data.repo.CategoryRepo
+import app.mypantry.fridge.data.repo.ProductRepo
+import app.mypantry.fridge.data.repo.SettingsRepo
+import app.mypantry.fridge.data.repo.StockRepo
+import app.mypantry.fridge.data.backup.BackupPlatform
+import app.mypantry.fridge.data.backup.BackupService
+import app.mypantry.fridge.data.lookup.BarcodeLookupService
+import app.mypantry.fridge.data.lookup.KtorOffFetcher
+import app.mypantry.fridge.data.lookup.OffFetcher
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
+import kotlin.time.Clock
+
+/** One per process: the platform creates it once (not per Activity/config change). */
+class AppContainer(
+    driverFactory: DriverFactory,
+    backupPlatform: BackupPlatform = BackupPlatform.Unsupported,
+    offFetcher: OffFetcher? = null,
+    /** On-device text recognition (ML Kit on Android); none on other platforms yet. */
+    val textReader: TextReader = TextReader.None,
+) {
+    val db = createDatabase(driverFactory.create())
+    val categories = CategoryRepo(db)
+    val products = ProductRepo(db)
+    val stock = StockRepo(db)
+    val settings = SettingsRepo(db)
+    val backup = BackupService(db, products, stock, settings, backupPlatform)
+    /** The user's own item photos (app-private files). */
+    val photos = backupPlatform.photos
+    /** Built on first scan, so no network client is created at launch. */
+    val lookup by lazy {
+        BarcodeLookupService(db, offFetcher ?: KtorOffFetcher(pantryHttpClient())) { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
+    }
+}

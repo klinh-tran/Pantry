@@ -1,0 +1,71 @@
+import kotlin.Boolean;
+import kotlinx.datetime.LocalDate;
+
+CREATE TABLE StockItem (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    productId INTEGER NOT NULL REFERENCES Product(id) ON DELETE CASCADE,
+    qty REAL NOT NULL DEFAULT 1,
+    unit TEXT,
+    addedOn INTEGER AS LocalDate NOT NULL,
+    useByDays INTEGER,
+    useByDate INTEGER AS LocalDate,
+    userPhotoPath TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    -- Photo source when there are both: 0 = Open Food Facts image (default), 1 = the user's own photo.
+    showOwnPhoto INTEGER AS Boolean NOT NULL DEFAULT 0
+);
+
+CREATE INDEX StockItem_productId ON StockItem(productId);
+
+insert:
+INSERT INTO StockItem(productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+update:
+UPDATE StockItem SET productId = ?, qty = ?, unit = ?, useByDays = ?, useByDate = ?, userPhotoPath = ?, note = ?, showOwnPhoto = ?
+WHERE id = ?;
+
+updateQty:
+UPDATE StockItem SET qty = ? WHERE id = ?;
+
+adjustQty:
+UPDATE StockItem SET qty = MAX(0, qty + :delta) WHERE id = :id;
+
+delete:
+DELETE FROM StockItem WHERE id = ?;
+
+selectById:
+SELECT * FROM StockItem WHERE id = ?;
+
+selectAll:
+SELECT * FROM StockItem ORDER BY addedOn DESC;
+
+totalQtyForProduct:
+SELECT CAST(COALESCE(SUM(qty), 0) AS REAL) FROM StockItem WHERE productId = ?;
+
+selectAllWithProduct:
+SELECT
+    s.id, s.productId, s.qty, s.unit, s.addedOn, s.useByDays, s.useByDate, s.userPhotoPath, s.note, s.showOwnPhoto,
+    p.name, p.brand, p.variant, p.barcode, p.categoryId, p.officialImageUrl,
+    c.name AS categoryName, c.emoji AS categoryEmoji, c.sortOrder AS categorySortOrder
+FROM StockItem s
+JOIN Product p ON p.id = s.productId
+JOIN Category c ON c.id = p.categoryId
+ORDER BY c.sortOrder, p.name COLLATE NOCASE, p.brand COLLATE NOCASE, p.variant COLLATE NOCASE, s.id;
+
+deleteAll:
+DELETE FROM StockItem;
+
+countSame:
+SELECT COUNT(*) FROM StockItem
+WHERE productId = :productId AND qty = :qty AND unit IS :unit AND addedOn = :addedOn
+  AND useByDays IS :useByDays AND useByDate IS :useByDate AND note = :note;
+
+countForProduct:
+SELECT COUNT(*) FROM StockItem WHERE productId = ?;
+
+countWithPhoto:
+SELECT COUNT(*) FROM StockItem WHERE userPhotoPath = ?;
+
+photoPaths:
+SELECT DISTINCT userPhotoPath FROM StockItem WHERE userPhotoPath IS NOT NULL;

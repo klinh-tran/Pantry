@@ -1,0 +1,11 @@
+-- Version 1 -> 2: Open Food Facts lookup cache (M6).
+CREATE TABLE BarcodeLookup (
+    barcode TEXT NOT NULL PRIMARY KEY,
+    found INTEGER NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    brand TEXT NOT NULL DEFAULT '',
+    variant TEXT NOT NULL DEFAULT '',
+    categoryHint TEXT NOT NULL DEFAULT '',
+    imageUrl TEXT,
+    fetchedOn INTEGER NOT NULL
+);

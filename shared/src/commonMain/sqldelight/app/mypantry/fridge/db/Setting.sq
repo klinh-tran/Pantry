@@ -1,0 +1,19 @@
+CREATE TABLE Setting (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+get:
+SELECT value FROM Setting WHERE key = ?;
+
+put:
+INSERT OR REPLACE INTO Setting(key, value) VALUES (?, ?);
+
+selectAll:
+SELECT * FROM Setting ORDER BY key;
+
+insertOrIgnore:
+INSERT OR IGNORE INTO Setting(key, value) VALUES (?, ?);
+
+deleteAll:
+DELETE FROM Setting;

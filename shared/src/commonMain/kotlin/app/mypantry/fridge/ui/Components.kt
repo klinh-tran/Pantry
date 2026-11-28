@@ -1,0 +1,153 @@
+package app.mypantry.fridge.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import app.mypantry.fridge.domain.PantryEntry
+import app.mypantry.fridge.domain.daysLeft
+import app.mypantry.fridge.domain.formatQty
+import kotlinx.datetime.LocalDate
+
+/** Official image, else user photo, else emoji. Coil is used only here. */
+/** Pictures to try in order: the chosen source first, then the other one; the emoji comes after both. */
+fun imageOrder(imageUrl: String?, photoPath: String?, showOwnPhoto: Boolean): List<String> =
+    (if (showOwnPhoto) listOf(photoPath, imageUrl) else listOf(imageUrl, photoPath)).filterNotNull()
+
+@Composable
+fun ItemImage(imageUrl: String?, photoPath: String?, emoji: String, size: Dp = 56.dp, showOwnPhoto: Boolean = false) {
+    // Chosen source (official image by default), then the other, then the emoji; a failed load (offline, file gone) falls through.
+    var urlFailed by remember(imageUrl) { mutableStateOf(false) }
+    var photoFailed by remember(photoPath) { mutableStateOf(false) }
+    val model = imageOrder(imageUrl.takeIf { !urlFailed }, photoPath.takeIf { !photoFailed }, showOwnPhoto).firstOrNull()
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (model != null) {
+            AsyncImage(
+                model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size),
+                onError = { if (model == imageUrl) urlFailed = true else photoFailed = true },
+            )
+        } else {
+            Text(emoji, fontSize = (size.value * 0.5f).sp)
+        }
+    }
+}
+
+fun useByLabel(daysLeft: Int?): String? = when {
+    daysLeft == null -> null
+    daysLeft < 0 -> "Past use-by"
+    daysLeft == 0 -> "Use today"
+    daysLeft == 1 -> "Tomorrow"
+    else -> "$daysLeft days"
+}
+
+@Composable
+fun UseByChip(daysLeft: Int?) {
+    val label = useByLabel(daysLeft) ?: return
+    val cs = MaterialTheme.colorScheme
+    val (bg, fg) = when {
+        daysLeft!! <= 1 -> cs.errorContainer to cs.onErrorContainer
+        daysLeft <= 3 -> cs.tertiaryContainer to cs.onTertiaryContainer
+        else -> cs.secondaryContainer to cs.onSecondaryContainer
+    }
+    Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(50)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}
+
+@Composable
+fun Stepper(value: String, label: String, onMinus: () -> Unit, onPlus: () -> Unit, minusEnabled: Boolean = true) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalIconButton(
+            onClick = onMinus, enabled = minusEnabled,
+            modifier = Modifier.size(48.dp).semantics { contentDescription = "Decrease $label" },
+        ) { Text("−", fontSize = 20.sp, modifier = Modifier.clearAndSetSemantics {}) }
+        Text(
+            value, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(min = 44.dp).padding(horizontal = 4.dp),
+        )
+        FilledTonalIconButton(
+            onClick = onPlus, modifier = Modifier.size(48.dp).semantics { contentDescription = "Increase $label" },
+        ) { Text("+", fontSize = 20.sp, modifier = Modifier.clearAndSetSemantics {}) }
+    }
+}
+
+fun PantryEntry.subtitle(): String = listOf(product.brand, product.variant).filter { it.isNotBlank() }.joinToString(" · ")
+
+/** Stock id of the card playing its "Use up" poof (null = none, or motion is off). */
+val LocalPoofingId = compositionLocalOf<Long?> { null }
+
+/** Demo keyframes: grow to 1.06 by 35%, then shrink to 0.2 and fade out. */
+private fun poofScale(t: Float) = if (t < 0.35f) 1f + 0.06f * (t / 0.35f) else 1.06f - 0.86f * ((t - 0.35f) / 0.65f)
+private fun poofAlpha(t: Float) = if (t < 0.35f) 1f else 1f - (t - 0.35f) / 0.65f
+
+@Composable
+fun ItemCard(entry: PantryEntry, today: LocalDate, onClick: () -> Unit, onDelta: (Double) -> Unit) {
+    val poofing = LocalPoofingId.current == entry.stock.id
+    val t = remember(entry.stock.id) { Animatable(0f) } // keyed: a reused slot must not inherit a finished poof
+    // No reset afterwards: the row is deleted, and snapping back would flash it before the list updates.
+    LaunchedEffect(poofing) { if (poofing) t.animateTo(1f, tween(POOF_MS.toInt(), easing = LinearEasing)) }
+    val poofMod = Modifier.graphicsLayer {
+        val v = t.value
+        scaleX = poofScale(v); scaleY = poofScale(v); alpha = poofAlpha(v)
+    }
+    Card(Modifier.fillMaxWidth().then(poofMod).clickable(onClickLabel = "Edit ${entry.product.name}", onClick = onClick)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            ItemImage(entry.product.officialImageUrl, entry.stock.userPhotoPath, entry.categoryEmoji, showOwnPhoto = entry.stock.showOwnPhoto)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(entry.product.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = entry.subtitle()
+                if (sub.isNotEmpty()) {
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                UseByChip(entry.stock.daysLeft(today))
+            }
+            val qty = entry.stock.qty
+            Stepper(formatQty(qty), entry.product.name, onMinus = { onDelta(-1.0) }, onPlus = { onDelta(1.0) }, minusEnabled = qty > 0)
+        }
+    }
+}
+

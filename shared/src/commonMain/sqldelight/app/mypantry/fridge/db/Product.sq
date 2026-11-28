@@ -1,0 +1,47 @@
+CREATE TABLE Product (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL DEFAULT '',
+    variant TEXT NOT NULL DEFAULT '',
+    barcode TEXT UNIQUE,
+    categoryId INTEGER NOT NULL REFERENCES Category(id) ON DELETE RESTRICT,
+    officialImageUrl TEXT
+);
+
+CREATE INDEX Product_name ON Product(name);
+
+insert:
+INSERT INTO Product(name, brand, variant, barcode, categoryId, officialImageUrl)
+VALUES (?, ?, ?, ?, ?, ?);
+
+update:
+UPDATE Product SET name = ?, brand = ?, variant = ?, barcode = ?, categoryId = ?, officialImageUrl = ?
+WHERE id = ?;
+
+selectById:
+SELECT * FROM Product WHERE id = ?;
+
+selectByBarcode:
+SELECT * FROM Product WHERE barcode = ?;
+
+search:
+SELECT * FROM Product
+WHERE name LIKE '%' || :query || '%' OR brand LIKE '%' || :query || '%' OR variant LIKE '%' || :query || '%'
+ORDER BY name;
+
+delete:
+DELETE FROM Product WHERE id = ?;
+
+lastInsertRowId:
+SELECT last_insert_rowid();
+
+selectByIdentity:
+SELECT * FROM Product
+WHERE name = :name COLLATE NOCASE AND brand = :brand COLLATE NOCASE AND variant = :variant COLLATE NOCASE
+LIMIT 1;
+
+selectAllProducts:
+SELECT * FROM Product ORDER BY id;
+
+deleteAll:
+DELETE FROM Product;

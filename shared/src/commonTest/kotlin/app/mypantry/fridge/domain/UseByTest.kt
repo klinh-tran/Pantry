@@ -1,0 +1,28 @@
+package app.mypantry.fridge.domain
+
+import app.mypantry.fridge.db.StockItem
+import kotlinx.datetime.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class UseByTest {
+    private val today = LocalDate(2026, 11, 27)
+
+    private fun item(id: Long, days: Long? = null, date: LocalDate? = null) =
+        StockItem(id, 1, 1.0, null, today, days, date, null, "", false)
+
+    @Test fun daysAreAddedToAddedOn() = assertEquals(LocalDate(2026, 12, 1), item(1, days = 4).effectiveUseBy())
+
+    @Test fun explicitDateWins() =
+        assertEquals(LocalDate(2026, 11, 28), item(1, days = 10, date = LocalDate(2026, 11, 28)).effectiveUseBy())
+
+    @Test fun noUseBy() = assertNull(item(1).daysLeft(today))
+
+    @Test fun daysLeftCanBeNegative() = assertEquals(-2, item(1, date = LocalDate(2026, 11, 25)).daysLeft(today))
+
+    @Test fun eatSoonOrderUrgentFirstUnknownLast() {
+        val sorted = listOf(item(1), item(2, days = 5), item(3, days = 1)).sortedForEatSoon()
+        assertEquals(listOf(3L, 2L, 1L), sorted.map { it.id })
+    }
+}

@@ -1,0 +1,7 @@
+package app.mypantry.fridge.ui
+
+import androidx.compose.runtime.Composable
+
+@Composable
+actual fun rememberBackupPickers(onExportTo: (ByteSink) -> Unit, onImportFrom: (ByteSource) -> Unit): BackupPickers =
+    BackupPickers(available = false, export = {}, import = {})

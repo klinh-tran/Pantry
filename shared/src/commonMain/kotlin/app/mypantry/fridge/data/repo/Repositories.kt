@@ -1,0 +1,277 @@
+package app.mypantry.fridge.data.repo
+
+import app.cash.sqldelight.coroutines.asFlow
+import app.cash.sqldelight.coroutines.mapToList
+import app.cash.sqldelight.coroutines.mapToOneOrNull
+import app.mypantry.fridge.data.db.SeedCategories
+import app.mypantry.fridge.db.Category
+import app.mypantry.fridge.db.PantryDatabase
+import app.mypantry.fridge.db.Product
+import app.mypantry.fridge.db.StockItem
+import app.mypantry.fridge.domain.PantryEntry
+import app.mypantry.fridge.domain.Streak
+import app.mypantry.fridge.domain.FieldLimits
+import app.mypantry.fridge.domain.ImageLinks
+import app.mypantry.fridge.domain.SafeText
+import app.mypantry.fridge.domain.SaveResult
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.flow.Flow
+import kotlinx.datetime.LocalDate
+import kotlin.coroutines.CoroutineContext
+
+class CategoryRepo(private val db: PantryDatabase, private val ctx: CoroutineContext = Dispatchers.IO) {
+    private val q get() = db.categoryQueries
+
+    /** Inserts the default categories once; safe to call on every launch. */
+    fun seedIfEmpty() = db.transaction {
+        if (q.count().executeAsOne() == 0L) {
+            SeedCategories.forEachIndexed { i, c -> q.insert(c.name, c.emoji, i.toLong()) }
+        }
+    }
+
+    fun all(): List<Category> = q.selectAll().executeAsList()
+    fun observeAll(): Flow<List<Category>> = q.selectAll().asFlow().mapToList(ctx)
+}
+
+class ProductRepo(private val db: PantryDatabase) {
+    private val q get() = db.productQueries
+
+    fun insert(
+        name: String, categoryId: Long, brand: String = "", variant: String = "",
+        barcode: String? = null, officialImageUrl: String? = null,
+    ): Long {
+        val (n, b, v) = Triple(tidy(name), tidy(brand), tidy(variant))
+        requireProduct(n, b, v, barcode, officialImageUrl)
+        return db.transactionWithResult {
+            q.insert(n, b, v, barcode, categoryId, officialImageUrl)
+            q.lastInsertRowId().executeAsOne()
+        }
+    }
+
+    fun update(p: Product) {
+        val (n, b, v) = Triple(tidy(p.name), tidy(p.brand), tidy(p.variant))
+        requireProduct(n, b, v, p.barcode, p.officialImageUrl)
+        q.update(n, b, v, p.barcode, p.categoryId, p.officialImageUrl, p.id)
+    }
+
+    fun byId(id: Long): Product? = q.selectById(id).executeAsOneOrNull()
+
+    /**
+     * Same name + brand + variant (case-insensitive) reuses the product; otherwise a new one.
+     * The user's chosen category wins, so a reused product moves if they picked a different one. */
+    fun findOrCreate(name: String, categoryId: Long, brand: String = "", variant: String = ""): Long =
+        db.transactionWithResult {
+            requireProduct(tidy(name), tidy(brand), tidy(variant), null)
+            val existing = q.selectByIdentity(tidy(name), tidy(brand), tidy(variant)).executeAsOneOrNull()
+            when {
+                existing == null -> insert(name, categoryId, brand, variant)
+                existing.categoryId != categoryId -> { update(existing.copy(categoryId = categoryId)); existing.id }
+                else -> existing.id
+            }
+        }
+    fun byBarcode(barcode: String): Product? = q.selectByBarcode(barcode).executeAsOneOrNull()
+
+    /**
+     * Gives [pid] this barcode. A barcode another product already has stays where it is: with
+     * [strict] that's an error the user sees (they typed it), otherwise it's skipped (a scan line
+     * the user renamed). Without [replace], a product that already has a barcode keeps it.
+     * Never hits the database's unique rule, so it can't crash.
+     */
+    fun setBarcode(pid: Long, barcode: String?, strict: Boolean, replace: Boolean = true) = db.transaction {
+        val p = byId(pid) ?: return@transaction
+        val code = barcode?.trim()?.ifEmpty { null }
+        if (code == p.barcode || (!replace && p.barcode != null)) return@transaction
+        if (code != null) {
+            val owner = byBarcode(code)
+            if (owner != null && owner.id != pid) {
+                require(!strict) { "That barcode is already on ${owner.name}" }
+                return@transaction
+            }
+        }
+        update(p.copy(barcode = code))
+    }
+
+    /** Fills in the official image when the product has none (images only from Open Food Facts). */
+    fun fillImage(pid: Long, imageUrl: String?) {
+        if (imageUrl == null || !ImageLinks.isAllowed(imageUrl)) return
+        val p = byId(pid) ?: return
+        if (p.officialImageUrl == null) update(p.copy(officialImageUrl = imageUrl))
+    }
+    fun search(query: String): List<Product> = q.search(query.trim()).executeAsList()
+    fun delete(id: Long) = q.delete(id)
+
+    /** Remember that a receipt line means this product (learns from user corrections). */
+    fun learnAlias(rawText: String, productId: Long) =
+        db.receiptAliasQueries.upsert(normaliseAlias(rawText), productId)
+
+    fun productForAlias(rawText: String): Long? =
+        db.receiptAliasQueries.productIdFor(normaliseAlias(rawText)).executeAsOneOrNull()
+}
+
+/** One confirmed line from the Add review screen. */
+data class NewStock(
+    val name: String, val categoryId: Long, val brand: String = "", val variant: String = "",
+    val qty: Double = 1.0, val useByDays: Long? = null, val photoPath: String? = null,
+    /** From a scan: put on the product when it has none (never moved off another product). */
+    val barcode: String? = null, val imageUrl: String? = null,
+    /** ReceiptAlias key to learn for this line (a corrected receipt line), or null. */
+    val aliasRaw: String? = null,
+    /** Show the user's photo instead of the Open Food Facts image (only matters when there are both). */
+    val showOwnPhoto: Boolean = false,
+)
+
+/** Typed, scanned and restored text: no control or bidi characters, trimmed. */
+internal fun tidy(s: String): String = SafeText.line(s).trim()
+
+private fun requireName(name: String) = require(name.isNotBlank()) { "Product name must not be blank" }
+
+/** Same limits as the backup check, so whatever is saved can be restored. */
+private fun requireProduct(name: String, brand: String, variant: String, barcode: String?, imageUrl: String? = null) {
+    require(imageUrl == null || ImageLinks.isAllowed(imageUrl)) { "Images can only come from Open Food Facts (https)" }
+    requireName(name)
+    require(listOf(name, brand, variant).all { it.trim().length <= FieldLimits.TEXT }) { "Name, brand and flavour must be ${FieldLimits.TEXT} characters or fewer" }
+    require((barcode?.length ?: 0) <= FieldLimits.BARCODE) { "Barcode too long" }
+}
+
+private fun requireStock(qty: Double, useByDays: Long?, unit: String? = null, note: String = "") {
+    require(qty.isFinite() && qty >= 0) { "Quantity must not be negative" }
+    require((unit?.length ?: 0) <= FieldLimits.UNIT) { "Unit too long" }
+    require(note.length <= FieldLimits.NOTE) { "Note too long" }
+    require(useByDays == null || useByDays >= 0) { "Use-by days must not be negative" }
+}
+
+internal fun normaliseAlias(raw: String) = SafeText.line(raw).trim().lowercase().replace(Regex("\\s+"), " ")
+
+class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContext = Dispatchers.IO) {
+    private val q get() = db.stockItemQueries
+
+    fun add(
+        productId: Long, addedOn: LocalDate, qty: Double = 1.0, unit: String? = null,
+        useByDays: Long? = null, useByDate: LocalDate? = null,
+        userPhotoPath: String? = null, note: String = "", showOwnPhoto: Boolean = false,
+    ): Long {
+        val u = unit?.let(::tidy)?.ifEmpty { null }
+        val n = SafeText.multiline(note)
+        requireStock(qty, useByDays, u, n)
+        return db.transactionWithResult {
+            q.insert(productId, qty, u, addedOn, useByDays, useByDate, userPhotoPath, n, showOwnPhoto)
+            db.productQueries.lastInsertRowId().executeAsOne()
+        }
+    }
+
+    fun update(s: StockItem) {
+        val u = s.unit?.let(::tidy)?.ifEmpty { null }
+        val n = SafeText.multiline(s.note)
+        requireStock(s.qty, s.useByDays, u, n)
+        q.update(s.productId, s.qty, u, s.useByDays, s.useByDate, s.userPhotoPath, n, s.showOwnPhoto, s.id)
+    }
+
+    /** Atomic +/- for the steppers: computed in SQL so fast taps can't be lost; never below zero. */
+    fun adjustQty(id: Long, delta: Double) = q.adjustQty(delta, id)
+
+    /** Stepper; never goes below zero. Removing the item is an explicit "Use up". */
+    fun setQty(id: Long, qty: Double) = q.updateQty(qty.coerceAtLeast(0.0), id)
+
+    fun useUp(id: Long) = q.delete(id)
+
+    /**
+     * "Use up" plus the streak, in one transaction. Returns the new streak, or null (and nothing
+     * changes) if the item was already gone, so a double tap can't bump the streak twice.
+     */
+    fun useUpWithStreak(id: Long, today: LocalDate, settings: SettingsRepo): Streak? = db.transactionWithResult {
+        if (q.selectById(id).executeAsOneOrNull() == null) return@transactionWithResult null
+        q.delete(id)
+        val next = Streak.fromStored(settings.get(Streak.KEY)).record(today)
+        settings.put(Streak.KEY, next.stored)
+        settings.put(Streak.SAVED_KEY, (Streak.savedFromStored(settings.get(Streak.SAVED_KEY)) + 1).toString())
+        next
+    }
+
+    /** Adds every reviewed line in one transaction: one bad line and nothing is saved. Returns new stock ids. */
+    fun addAll(lines: List<NewStock>, today: LocalDate, products: ProductRepo): List<Long> {
+        require(lines.isNotEmpty()) { "Nothing to add" }
+        lines.forEach {
+            requireProduct(tidy(it.name), tidy(it.brand), tidy(it.variant), it.barcode, it.imageUrl)
+            require(it.qty > 0) { "Quantity must be more than 0" }
+            requireStock(it.qty, it.useByDays)
+        }
+        return db.transactionWithResult {
+            lines.map {
+                val pid = products.findOrCreate(it.name, it.categoryId, it.brand, it.variant)
+                products.setBarcode(pid, it.barcode, strict = false, replace = false)
+                products.fillImage(pid, it.imageUrl)
+                it.aliasRaw?.takeIf { r -> r.isNotBlank() }?.let { r -> products.learnAlias(r.take(FieldLimits.TEXT), pid) }
+                add(pid, today, qty = it.qty, useByDays = it.useByDays, userPhotoPath = it.photoPath, showOwnPhoto = it.showOwnPhoto)
+            }
+        }
+    }
+
+    /**
+     * [addAll] that never throws: invalid lines or a database error give [SaveResult.Failed] with a
+     * friendly message, and (thanks to the transaction) nothing is saved, so the user can retry.
+     */
+    fun tryAddAll(lines: List<NewStock>, today: LocalDate, products: ProductRepo): SaveResult = try {
+        SaveResult.Saved(addAll(lines, today, products).size)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IllegalArgumentException) {
+        SaveResult.Failed("Nothing was added: ${e.message}. Your lines are still here. Fix them and try again.")
+    } catch (e: Exception) {
+        SaveResult.Failed("Couldn't save, so nothing was added. Your lines are still here. Please try again.")
+    }
+
+    /**
+     * Saves an edited line [s] (already pointing at [s].productId = the product for the edited
+     * name/brand/flavour) that used to belong to [oldPid]. When it was re-pointed, the new product gets
+     * the old one's image if it has none, and the barcode moves too when no other line still uses the
+     * old product. A barcode the user changed is set as typed. One transaction.
+     */
+    fun saveEdit(s: StockItem, oldPid: Long, barcode: String?, products: ProductRepo) = db.transaction {
+        val old = products.byId(oldPid)
+        update(s)
+        val newPid = s.productId
+        val code = barcode?.trim()?.ifEmpty { null }
+        if (old != null && newPid != oldPid) products.fillImage(newPid, old.officialImageUrl)
+        when {
+            old == null || code != old.barcode -> products.setBarcode(newPid, code, strict = true)
+            newPid != oldPid && code != null && q.countForProduct(oldPid).executeAsOne() == 0L &&
+                products.byId(newPid)?.barcode == null -> {
+                products.update(old.copy(barcode = null)) // clear first: barcodes are unique
+                products.setBarcode(newPid, code, strict = true)
+            }
+        }
+    }
+
+    /** How many lines use this photo file (so it's only deleted when none do). */
+    fun photoInUse(path: String): Boolean = q.countWithPhoto(path).executeAsOne() > 0
+    fun photoPaths(): Set<String> = q.photoPaths().executeAsList().mapNotNull { it }.toSet()
+
+    fun byId(id: Long): StockItem? = q.selectById(id).executeAsOneOrNull()
+    fun all(): List<StockItem> = q.selectAll().executeAsList()
+    fun observeAll(): Flow<List<StockItem>> = q.selectAll().asFlow().mapToList(ctx)
+    fun observeEntries(): Flow<List<PantryEntry>> =
+        q.selectAllWithProduct { id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto,
+                                 name, brand, variant, barcode, categoryId, officialImageUrl,
+                                 categoryName, categoryEmoji, categorySortOrder ->
+            PantryEntry(
+                stock = StockItem(id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto),
+                product = Product(productId, name, brand, variant, barcode, categoryId, officialImageUrl),
+                categoryName = categoryName, categoryEmoji = categoryEmoji, categorySortOrder = categorySortOrder,
+            )
+        }.asFlow().mapToList(ctx)
+
+    fun totalQty(productId: Long): Double = q.totalQtyForProduct(productId).executeAsOne()
+}
+
+class SettingsRepo(private val db: PantryDatabase, private val ctx: CoroutineContext = Dispatchers.IO) {
+    private val q get() = db.settingQueries
+    fun get(key: String): String? = q.get(key).executeAsOneOrNull()
+    fun put(key: String, value: String) {
+        require(key.isNotBlank()) { "Setting key must not be blank" }
+        require(value.length <= 500) { "Setting value too long" }
+        q.put(key, value)
+    }
+    fun observe(key: String): Flow<String?> = q.get(key).asFlow().mapToOneOrNull(ctx)
+}

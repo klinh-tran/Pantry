@@ -1,0 +1,211 @@
+package app.mypantry.fridge
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Modifier
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationEventHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
+import app.mypantry.fridge.domain.PantryView
+import app.mypantry.fridge.domain.ThemeChoice
+import app.mypantry.fridge.domain.autoTheme
+import app.mypantry.fridge.domain.daysLeft
+import app.mypantry.fridge.domain.moodFor
+import app.mypantry.fridge.ui.FallingEffects
+import app.mypantry.fridge.ui.Mascot
+import app.mypantry.fridge.ui.rememberReducedMotion
+import app.mypantry.fridge.ui.themeColorScheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
+import app.mypantry.fridge.ui.SettingsScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.ImageLoader
+import coil3.compose.setSingletonImageLoaderFactory
+import coil3.network.ktor3.KtorNetworkFetcherFactory
+import app.mypantry.fridge.data.AppContainer
+import app.mypantry.fridge.domain.PantryEntry
+import app.mypantry.fridge.ui.EatSoonScreen
+import app.mypantry.fridge.ui.EditSheet
+import app.mypantry.fridge.ui.IdeasScreen
+import app.mypantry.fridge.ui.ItemForm
+import app.mypantry.fridge.ui.NullableItemFormSaver
+import app.mypantry.fridge.ui.PantryScreen
+import app.mypantry.fridge.ui.PantryViewModel
+import app.mypantry.fridge.ui.toForm
+import app.mypantry.fridge.ui.AddFlow
+import app.mypantry.fridge.ui.BackupBusyOverlay
+import app.mypantry.fridge.ui.BackupSection
+import app.mypantry.fridge.ui.BackupUi
+import app.mypantry.fridge.ui.ImportReviewScreen
+import app.mypantry.fridge.ui.CheerBanner
+import app.mypantry.fridge.ui.LocalPoofingId
+import androidx.compose.runtime.CompositionLocalProvider
+
+/** Sent with every network request (images now, Open Food Facts lookups in M6). */
+
+private val tabs = listOf("🧺" to "Pantry", "⏰" to "Eat soon", "💡" to "Ideas")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun App(container: AppContainer) {
+    setSingletonImageLoaderFactory { ctx ->
+        // Generic User-Agent (no personal details), as Open Food Facts asks of apps.
+        ImageLoader.Builder(ctx).components {
+            add(KtorNetworkFetcherFactory(httpClient = { app.mypantry.fridge.data.pantryHttpClient() }))
+        }.build()
+    }
+    val vm = viewModel { PantryViewModel(container) }
+    val entries by vm.entries.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val saving by vm.saving.collectAsStateWithLifecycle()
+    val pantryView by vm.pantryView.collectAsStateWithLifecycle()
+    val themeChoice by vm.themeChoice.collectAsStateWithLifecycle()
+    val fallingFx by vm.fallingFx.collectAsStateWithLifecycle()
+    val poofingId by vm.poofingId.collectAsStateWithLifecycle()
+    val cheer by vm.cheer.collectAsStateWithLifecycle()
+    val streak by vm.streak.collectAsStateWithLifecycle()
+    var adding by rememberSaveable { mutableStateOf(false) }
+    val backup by vm.backup.collectAsStateWithLifecycle()
+    val pickers = app.mypantry.fridge.ui.rememberBackupPickers(onExportTo = vm::exportTo, onImportFrom = vm::importFrom)
+    val saveResult by vm.saveResult.collectAsStateWithLifecycle()
+    val savedCount by vm.savedCount.collectAsStateWithLifecycle()
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    // System back closes Settings. Only composed while Settings is open, so a platform
+    // without a back dispatcher can't fail on launch.
+    if (showSettings) {
+        NavigationEventHandler(
+            state = rememberNavigationEventState(NavigationEventInfo.None),
+            onBackCompleted = { showSettings = false },
+        )
+    }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var editing by rememberSaveable(stateSaver = NullableItemFormSaver) { mutableStateOf<ItemForm?>(null) }
+    val today by vm.today.collectAsStateWithLifecycle()
+    val onEdit = { e: PantryEntry -> editing = e.toForm() }
+    val onDelta = { e: PantryEntry, d: Double -> vm.adjustQty(e.stock.id, d) }
+    val autoNow = autoTheme(today)
+    val choice = themeChoice
+    if (choice == null) { // settings not read yet: plain background, no theme flash
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(autoNow.bg)))
+        return
+    }
+    val theme = choice.resolve(today)
+    val soon = entries.count { e -> e.stock.qty > 0 && (e.stock.daysLeft(today) ?: Int.MAX_VALUE) <= 2 }
+    val mood = moodFor(soon, cheer = cheer != null)
+    val reducedMotion = rememberReducedMotion()
+    // Decorative motion (falling effects and M5 animations) follows both reduced-motion and the effects switch.
+    val motion = !reducedMotion && (fallingFx ?: true)
+
+    val scheme = androidx.compose.runtime.remember(theme) { themeColorScheme(theme) }
+    MaterialTheme(colorScheme = scheme) {
+      Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(if (showSettings) "Settings" else tabs[tab].second) },
+                    navigationIcon = {
+                        if (showSettings) TextButton(onClick = { showSettings = false }) { Text("‹ Back") }
+                        else Box(Modifier.padding(start = 8.dp).size(52.dp)) { Mascot(theme, mood, 52.dp) }
+                    },
+                    actions = {
+                        if (!showSettings) {
+                            TextButton(
+                                onClick = { showSettings = true },
+                                modifier = Modifier.semantics { contentDescription = "Settings" },
+                            ) { Text("⚙️", fontSize = 22.sp, modifier = Modifier.clearAndSetSemantics {}) }
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                if (!showSettings) NavigationBar {
+                    tabs.forEachIndexed { i, (icon, label) ->
+                        NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Text(icon) }, label = { Text(label) })
+                    }
+                }
+            },
+            floatingActionButton = {
+                if (!showSettings && tab != 2) ExtendedFloatingActionButton(onClick = { vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); adding = true }) { Text("+ Add") }
+            },
+        ) { padding ->
+            Box(Modifier.padding(padding)) {
+              CompositionLocalProvider(LocalPoofingId provides poofingId) {
+                when {
+                    showSettings -> SettingsScreen(
+                        pantryView ?: PantryView.Scroll, vm::setPantryView,
+                        choice, autoNow, vm::setTheme, fallingFx ?: true, vm::setFallingFx,
+                        backup = {
+                            BackupSection(
+                                backup, pickers.available,
+                                onExport = { pickers.export(vm.backupFileName()) },
+                                onImport = pickers.import, onDismiss = vm::dismissBackup,
+                            )
+                        },
+                    )
+                    tab == 0 -> PantryScreen(entries, pantryView, today, query, { query = it }, onEdit, onDelta)
+                    tab == 1 -> EatSoonScreen(entries, today, onEdit, onDelta)
+                    else -> {
+                        // Collected only while this tab shows, so the matching only runs when needed.
+                        val ideas by vm.ideas.collectAsStateWithLifecycle()
+                        IdeasScreen(theme, mood, soon, entries, ideas, streak.current(today), savedCount, motion)
+                    }
+                }
+              }
+            }
+        }
+        // Decorative overlay above the UI; draws only, so taps go through.
+        if (fallingFx == true && !reducedMotion) FallingEffects(theme)
+        if (adding) {
+            val lookup by vm.lookup.collectAsStateWithLifecycle()
+            val receipt by vm.receipt.collectAsStateWithLifecycle()
+            AddFlow(
+                categories, saving, motion, saveResult,
+                lookup = lookup, onScan = vm::lookUp, onLookupUsed = vm::consumeLookup, onCancelLookup = vm::resetLookup,
+                readText = vm::readPhotoText,
+                receipt = receipt, onReadReceipt = vm::readReceipt, onReceiptUsed = vm::consumeReceipt,
+                onCancelReceipt = vm::resetReceipt, onDiscardPhotos = vm::discardPhotos, onReceiptPhotoAdded = vm::receiptPhotoAdded,
+                onConfirm = vm::saveAll,
+                onClose = { adding = false; vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); vm.releaseCheer() },
+            )
+        }
+        when (val b = backup) {
+            is BackupUi.Review -> ImportReviewScreen(b, onConfirm = vm::confirmImport, onCancel = vm::dismissBackup)
+            is BackupUi.Busy -> BackupBusyOverlay(b.text)
+            else -> Unit
+        }
+        CheerBanner(cheer, motion, onDone = vm::clearCheer)
+      }
+        editing?.let { form ->
+            EditSheet(
+                initial = form, categories = categories, saving = saving,
+                onDismiss = { editing = null },
+                onSave = { if (vm.save(it)) editing = null },
+                onUseUp = { vm.useUp(it, animate = motion); editing = null },
+                readText = vm::readPhotoText,
+            )
+        }
+    }
+}

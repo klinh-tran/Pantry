@@ -1,0 +1,2 @@
+-- Version 2 -> 3: photo source choice per stock line (0 = Open Food Facts image, 1 = own photo).
+ALTER TABLE StockItem ADD COLUMN showOwnPhoto INTEGER NOT NULL DEFAULT 0;

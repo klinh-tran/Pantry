@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mascot</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.o{stroke:#7A4A32;stroke-width:1.8;stroke-dasharray:15 1.4 6 1.1;stroke-linecap:round;stroke-linejoin:round}
+.o2{stroke:#7A4A32;stroke-width:1.3;stroke-dasharray:9 1.1 4 1;stroke-linecap:round;stroke-linejoin:round}
+.hl{fill:none;stroke:#FFFFFF;stroke-width:2;stroke-linecap:round;opacity:0.75}
+.e{transform-box:fill-box;transform-origin:center;animation:mblink 4s infinite}
+@keyframes mblink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(0.1)}}
+@keyframes mfall{0%{transform:translateY(0);opacity:0}15%{opacity:1}100%{transform:translateY(58px);opacity:0}}
+@keyframes mrise{0%{transform:translateY(0);opacity:0}15%{opacity:1}100%{transform:translateY(-36px);opacity:0}}
+@keyframes mtwinkle{0%,100%{opacity:0.2;transform:scale(0.5)}50%{opacity:1;transform:scale(1.3)}}
+@keyframes mbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+@keyframes mshake{0%,60%,100%{transform:rotate(0deg)}10%{transform:rotate(-5deg)}20%{transform:rotate(5deg)}30%{transform:rotate(-4deg)}40%{transform:rotate(4deg)}50%{transform:rotate(0deg)}}
+@keyframes mhop{0%,100%{transform:translateY(0) scale(1)}40%{transform:translateY(-7px) scale(1.06)}70%{transform:translateY(0) scale(0.96)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+</helmet>
+<div style="display:inline-block;line-height:0;animation:{{ moodAnim }}">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="paint" x="-8%" y="-8%" width="116%" height="116%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="4" result="n1"></feTurbulence>
+      <feDisplacementMap in="SourceGraphic" in2="n1" scale="1.3" xChannelSelector="R" yChannelSelector="G" result="d"></feDisplacementMap>
+      <feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves="2" seed="9" result="n2"></feTurbulence>
+      <feColorMatrix in="n2" type="matrix" values="0 0 0 0 1 0 0 0 0 0.97 0 0 0 0 0.9 0 0 0 -2.2 1.2" result="speck"></feColorMatrix>
+      <feComposite in="speck" in2="d" operator="in" result="sp"></feComposite>
+      <feMerge><feMergeNode in="d"></feMergeNode><feMergeNode in="sp"></feMergeNode></feMerge>
+    </filter>
+    <filter id="glow" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="1.5" result="b"></feGaussianBlur>
+      <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+    </filter>
+    <radialGradient id="blush" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FF8FA3" stop-opacity="0.95"></stop><stop offset="1" stop-color="#FF8FA3" stop-opacity="0"></stop></radialGradient>
+    <radialGradient id="gBlue" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#EAF6FD"></stop><stop offset="1" stop-color="#A9D2EC"></stop></radialGradient>
+    <radialGradient id="gG" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#A5D28A"></stop><stop offset="1" stop-color="#4F8A4A"></stop></radialGradient>
+    <radialGradient id="gCake" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#CDEDB0"></stop><stop offset="1" stop-color="#76B769"></stop></radialGradient>
+    <radialGradient id="gGold" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#FFF1A8"></stop><stop offset="1" stop-color="#F4B63E"></stop></radialGradient>
+    <radialGradient id="gRed" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#F26B5B"></stop><stop offset="1" stop-color="#BE3329"></stop></radialGradient>
+    <radialGradient id="gSnow" cx="0.4" cy="0.3" r="0.9"><stop offset="0" stop-color="#FFFFFF"></stop><stop offset="1" stop-color="#D8E4F6"></stop></radialGradient>
+    <radialGradient id="gBrown" cx="0.4" cy="0.3" r="0.9"><stop offset="0" stop-color="#DDA878"></stop><stop offset="1" stop-color="#A9703F"></stop></radialGradient>
+    <radialGradient id="gOrange" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#FFC987"></stop><stop offset="1" stop-color="#EE8A2B"></stop></radialGradient>
+    <radialGradient id="gStem" cx="0.4" cy="0.3" r="0.9"><stop offset="0" stop-color="#B9DA7E"></stop><stop offset="1" stop-color="#6F9B3A"></stop></radialGradient>
+    <radialGradient id="gPink" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#FFEAF2"></stop><stop offset="1" stop-color="#F6B2CC"></stop></radialGradient>
+    <radialGradient id="gWhite" cx="0.4" cy="0.3" r="0.9"><stop offset="0" stop-color="#FFFFFF"></stop><stop offset="1" stop-color="#F1E5D6"></stop></radialGradient>
+    <radialGradient id="gRocket" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#FFA89A"></stop><stop offset="1" stop-color="#E4584A"></stop></radialGradient>
+    <radialGradient id="gFin" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stop-color="#A2CBFF"></stop><stop offset="1" stop-color="#4A8BE0"></stop></radialGradient>
+    <radialGradient id="gFlame" cx="0.5" cy="0.3" r="0.9"><stop offset="0" stop-color="#FFEB8A"></stop><stop offset="1" stop-color="#FF8A3D"></stop></radialGradient>
+    <symbol id="flake" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2V22M9 4.8L12 7.5L15 4.8M9 19.2L12 16.5L15 19.2"></path>
+        <path d="M12 2V22M9 4.8L12 7.5L15 4.8M9 19.2L12 16.5L15 19.2" transform="rotate(60 12 12)"></path>
+        <path d="M12 2V22M9 4.8L12 7.5L15 4.8M9 19.2L12 16.5L15 19.2" transform="rotate(120 12 12)"></path>
+      </g>
+    </symbol>
+    <symbol id="env" viewBox="0 0 20 28">
+      <rect x="1" y="1" width="18" height="26" rx="3" fill="#D8262E" stroke="#F2B63C" stroke-width="1.4"></rect>
+      <path d="M1 9 Q10 16 19 9" fill="none" stroke="#F2B63C" stroke-width="1.4"></path>
+      <circle cx="10" cy="17.5" r="3.4" fill="#F2B63C"></circle>
+    </symbol>
+    <symbol id="cake" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10.5" fill="#E3A95A" stroke="#7A4A32" stroke-width="1.5"></circle>
+      <circle cx="12" cy="12" r="8.3" fill="none" stroke="#B9782E" stroke-width="1.3" stroke-dasharray="2.2 1.5" stroke-linecap="round"></circle>
+      <path d="M12 6.8 L13.4 10.6 L17.2 12 L13.4 13.4 L12 17.2 L10.6 13.4 L6.8 12 L10.6 10.6 Z" fill="#C98A3F" stroke="#7A4A32" stroke-width="1" stroke-linejoin="round"></path>
+    </symbol>
+    <symbol id="candy" viewBox="0 0 32 20">
+      <path d="M9.5 10 L1.5 3 Q3.5 10 1.5 17 Z" fill="#FFFFFF" stroke="#7A4A32" stroke-width="1.4" stroke-linejoin="round"></path>
+      <path d="M22.5 10 L30.5 3 Q28.5 10 30.5 17 Z" fill="#FFFFFF" stroke="#7A4A32" stroke-width="1.4" stroke-linejoin="round"></path>
+      <ellipse cx="16" cy="10" rx="8.5" ry="7" fill="currentColor" stroke="#7A4A32" stroke-width="1.4"></ellipse>
+      <path d="M11.5 6.5 Q16 9 20.5 6.5 M11.5 13.5 Q16 11 20.5 13.5" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.9"></path>
+    </symbol>
+    <symbol id="egg" viewBox="0 0 20 26">
+      <path d="M10 1 Q18 1 19 16 Q19 25 10 25 Q1 25 1 16 Q2 1 10 1 Z" fill="currentColor" stroke="#7A4A32" stroke-width="1.5" stroke-linejoin="round"></path>
+      <path d="M2.5 17 L6 13.5 L10 17 L14 13.5 L17.5 17" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+      <circle cx="8" cy="8" r="1.3" fill="#FFFFFF"></circle>
+      <circle cx="13" cy="9" r="1.1" fill="#FFFFFF"></circle>
+    </symbol>
+    <symbol id="carrot" viewBox="0 0 16 28">
+      <path d="M8 6 Q5 2 3 3 M8 6 L8 1 M8 6 Q11 2 13 3" fill="none" stroke="#5BAA4D" stroke-width="2" stroke-linecap="round"></path>
+      <path d="M8 27 Q1.5 14 4 8 Q8 5 12 8 Q14.5 14 8 27 Z" fill="#FF9A3C" stroke="#7A4A32" stroke-width="1.5" stroke-linejoin="round"></path>
+      <path d="M5.5 12 L8 12.5 M8.5 17 L10.8 16.5 M7 21 L8.6 21.3" fill="none" stroke="#C9601C" stroke-width="1.3" stroke-linecap="round"></path>
+    </symbol>
+    <symbol id="flower" viewBox="0 0 24 24">
+      <circle cx="12" cy="6" r="3.6" fill="currentColor" stroke="#7A4A32" stroke-width="1.2"></circle>
+      <circle cx="17.2" cy="9" r="3.6" fill="currentColor" stroke="#7A4A32" stroke-width="1.2"></circle>
+      <circle cx="17.2" cy="15" r="3.6" fill="currentColor" stroke="#7A4A32" stroke-width="1.2"></circle>
+      <circle cx="12" cy="18" r="3.6" fill="currentColor" stroke="#7A4A32" stroke-width="1.2"></circle>
+      <circle cx="6.8" cy="15" r="3.6" fill="currentColor" stroke="#7A4A32" stroke-width="1.2"></circle>
+      <circle cx="6.8" cy="9" r="3.6" fill="currentColor" stroke="#7A4A32" stroke-width="1.2"></circle>
+      <circle cx="12" cy="12" r="3" fill="#FFD84D" stroke="#7A4A32" stroke-width="1.2"></circle>
+    </symbol>
+    <symbol id="lantern" viewBox="0 0 30 38">
+      <path d="M15 1 V4" stroke="#7A4A32" stroke-width="1.4" stroke-linecap="round"></path>
+      <path d="M15 4 L18.6 11.2 L26.6 12.3 L20.8 17.9 L22.2 25.8 L15 22 L7.8 25.8 L9.2 17.9 L3.4 12.3 L11.4 11.2 Z" fill="currentColor" stroke="#7A4A32" stroke-width="1.5" stroke-linejoin="round"></path>
+      <path d="M15 8.6 L16.9 12.6 L21 13.2 L18 16.1 L18.7 20.2 L15 18.3 L11.3 20.2 L12 16.1 L9 13.2 L13.1 12.6 Z" fill="#FFE9A6" stroke="#7A4A32" stroke-width="1" stroke-linejoin="round"></path>
+      <path d="M15 22 V25.5" stroke="#7A4A32" stroke-width="1.3"></path>
+      <path d="M12.5 25.5 H17.5 L18.2 28 H11.8 Z" fill="#F2B705" stroke="#7A4A32" stroke-width="1" stroke-linejoin="round"></path>
+      <path d="M13 28 V35 M15 28 V37 M17 28 V35" stroke="#F2B705" stroke-width="1.5" stroke-linecap="round"></path>
+    </symbol>
+    <symbol id="burst" viewBox="0 0 60 60">
+      <circle cx="30" cy="30" r="14" fill="currentColor" opacity="0.18"></circle>
+      <path d="M37.0 30.0 L55.0 30.0" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="9 3 3 3" fill="none"></path><circle cx="59.0" cy="30.0" r="1.9" fill="currentColor"></circle><circle cx="62.8" cy="34.0" r="0.9" fill="currentColor" opacity="0.7"></circle><path d="M36.5 32.7 L47.6 37.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="6 3 2 3" fill="none"></path><circle cx="51.2" cy="38.8" r="1.3" fill="currentColor"></circle><path d="M34.9 34.9 L47.7 47.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="9 3 3 3" fill="none"></path><circle cx="50.5" cy="50.5" r="1.9" fill="currentColor"></circle><circle cx="50.4" cy="56.0" r="0.9" fill="currentColor" opacity="0.7"></circle><path d="M32.7 36.5 L37.3 47.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="6 3 2 3" fill="none"></path><circle cx="38.8" cy="51.2" r="1.3" fill="currentColor"></circle><path d="M30.0 37.0 L30.0 55.0" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="9 3 3 3" fill="none"></path><circle cx="30.0" cy="59.0" r="1.9" fill="currentColor"></circle><circle cx="26.0" cy="62.8" r="0.9" fill="currentColor" opacity="0.7"></circle><path d="M27.3 36.5 L22.7 47.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="6 3 2 3" fill="none"></path><circle cx="21.2" cy="51.2" r="1.3" fill="currentColor"></circle><path d="M25.1 34.9 L12.3 47.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="9 3 3 3" fill="none"></path><circle cx="9.5" cy="50.5" r="1.9" fill="currentColor"></circle><circle cx="4.0" cy="50.4" r="0.9" fill="currentColor" opacity="0.7"></circle><path d="M23.5 32.7 L12.4 37.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="6 3 2 3" fill="none"></path><circle cx="8.8" cy="38.8" r="1.3" fill="currentColor"></circle><path d="M23.0 30.0 L5.0 30.0" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="9 3 3 3" fill="none"></path><circle cx="1.0" cy="30.0" r="1.9" fill="currentColor"></circle><circle cx="-2.8" cy="26.0" r="0.9" fill="currentColor" opacity="0.7"></circle><path d="M23.5 27.3 L12.4 22.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="6 3 2 3" fill="none"></path><circle cx="8.8" cy="21.2" r="1.3" fill="currentColor"></circle><path d="M25.1 25.1 L12.3 12.3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="9 3 3 3" fill="none"></path><circle cx="9.5" cy="9.5" r="1.9" fill="currentColor"></circle><circle cx="9.6" cy="4.0" r="0.9" fill="currentColor" opacity="0.7"></circle><path d="M27.3 23.5 L22.7 12.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="6 3 2 3" fill="none"></path><circle cx="21.2" cy="8.8" r="1.3" fill="currentColor"></circle><path d="M30.0 23.0 L30.0 5.0" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="9 3 3 3" fill="none"></path><circle cx="30.0" cy="1.0" r="1.9" fill="currentColor"></circle><circle cx="34.0" cy="-2.8" r="0.9" fill="currentColor" opacity="0.7"></circle><path d="M32.7 23.5 L37.3 12.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="6 3 2 3" fill="none"></path><circle cx="38.8" cy="8.8" r="1.3" fill="currentColor"></circle><path d="M34.9 25.1 L47.7 12.3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="9 3 3 3" fill="none"></path><circle cx="50.5" cy="9.5" r="1.9" fill="currentColor"></circle><circle cx="56.0" cy="9.6" r="0.9" fill="currentColor" opacity="0.7"></circle><path d="M36.5 27.3 L47.6 22.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="6 3 2 3" fill="none"></path><circle cx="51.2" cy="21.2" r="1.3" fill="currentColor"></circle>
+      <circle cx="30" cy="30" r="4.5" fill="#FFF6D6"></circle>
+      <circle cx="30" cy="30" r="2" fill="#FFFFFF"></circle>
+    </symbol>
+  </defs>
+</svg>
+
+<sc-if value="{{ isDefault }}" hint-placeholder-val="{{ true }}">
+<svg width="{{ px }}" height="{{ px }}" viewBox="0 0 64 64" aria-hidden="true">
+  <g filter="url(#paint)">
+    <rect class="o" x="12" y="5" width="40" height="53" rx="14" fill="url(#gBlue)"></rect>
+    <path class="o2" d="M13 24 H51" fill="none"></path>
+    <rect x="44" y="12" width="3" height="8" rx="1.5" fill="#7A4A32"></rect>
+    <rect x="44" y="30" width="3" height="10" rx="1.5" fill="#7A4A32"></rect>
+    <path class="hl" d="M18 15 Q18 10 23 10"></path>
+    <path class="hl" d="M17 31 L17 38" opacity="0.5"></path>
+  </g>
+</svg>
+</sc-if>
+
+<sc-if value="{{ isChristmas }}" hint-placeholder-val="{{ false }}">
+<svg width="{{ px }}" height="{{ px }}" viewBox="0 0 64 64" aria-hidden="true">
+  <g filter="url(#paint)">
+    <rect class="o2" x="28" y="55" width="9" height="7" rx="2" fill="url(#gBrown)"></rect>
+    <path class="o" d="M32 27 Q41 40 58 54 Q32 62 6 54 Q23 40 32 27 Z" fill="url(#gG)"></path>
+    <path class="o" d="M32 17 Q41 27 50 38 Q32 42 14 38 Q23 27 32 17 Z" fill="url(#gG)"></path>
+    <path class="o" d="M32 9 Q38 15 43 24 Q32 27 21 24 Q26 15 32 9 Z" fill="url(#gG)"></path>
+    <path d="M21 33 L18 36 M44 34 L47 38 M30 14 L28 18 M37 17 L39 21 M27 25 L25 28" stroke="#3F7A46" stroke-width="1.6" stroke-linecap="round" opacity="0.55"></path>
+    <path class="o2" d="M24 24 Q27 19 32 21 Q37 19 40 24 Q36 27 32 25 Q28 27 24 24 Z" fill="url(#gSnow)"></path>
+    <path class="o2" d="M15 38 Q20 33 25 37 Q32 33 39 37 Q44 33 49 38 Q32 43 15 38 Z" fill="url(#gSnow)"></path>
+    <path class="o2" d="M7 54 Q10 50 14 52 Q12 56 7 54 Z" fill="url(#gSnow)"></path>
+    <path class="o2" d="M57 54 Q54 50 50 52 Q52 56 57 54 Z" fill="url(#gSnow)"></path>
+    <path class="o2" d="M32 20 Q26 16 25 21 Q29 24 32 20 Z" fill="url(#gRed)"></path>
+    <path class="o2" d="M32 20 Q38 16 39 21 Q35 24 32 20 Z" fill="url(#gRed)"></path>
+    <circle cx="32" cy="20.5" r="1.5" fill="#BE3329"></circle>
+    <path class="o2" d="M24 32 Q19 28 18 33 Q22 36 24 32 Z" fill="url(#gRed)"></path>
+    <path class="o2" d="M24 32 Q29 28 30 33 Q26 36 24 32 Z" fill="url(#gRed)"></path>
+    <circle cx="24" cy="32.5" r="1.4" fill="#BE3329"></circle>
+    <path class="o2" d="M2 51 H14 V61 H2 Z" fill="url(#gRed)"></path>
+    <path d="M8 51 V61 M5 56 H11" stroke="#F2B63C" stroke-width="2" stroke-linecap="round"></path>
+    <path d="M8 51 Q4 47 3 50 Q6 53 8 51 M8 51 Q12 47 13 50 Q10 53 8 51" fill="none" stroke="#F2B63C" stroke-width="1.8" stroke-linecap="round"></path>
+  </g>
+  <circle cx="23" cy="38" r="1.7" fill="#FFE27A" filter="url(#glow)"></circle>
+  <circle cx="42" cy="38" r="1.7" fill="#FFE27A" filter="url(#glow)"></circle>
+  <circle cx="17" cy="50" r="1.7" fill="#FFE27A" filter="url(#glow)"></circle>
+  <circle cx="50" cy="50" r="1.7" fill="#FFE27A" filter="url(#glow)"></circle>
+  <circle cx="36" cy="16" r="1.5" fill="#FFE27A" filter="url(#glow)"></circle>
+  <g filter="url(#glow)">
+    <path class="o2" d="M32 0.5 L34 4.8 L38.6 5.3 L35.2 8.4 L36.2 13 L32 10.6 L27.8 13 L28.8 8.4 L25.4 5.3 L30 4.8 Z" fill="url(#gGold)"></path>
+  </g>
+    <use href="#flake" x="3" y="0" width="6" height="6" style="color:#9DBEE6;animation:mfall 3.2s linear 0.1s infinite"></use>
+  <use href="#flake" x="16" y="0" width="5" height="5" style="color:#B8D3F0;animation:mfall 2.6s linear 1.1s infinite"></use>
+  <use href="#flake" x="44" y="1" width="6" height="6" style="color:#9DBEE6;animation:mfall 3.4s linear 0.6s infinite"></use>
+  <use href="#flake" x="56" y="0" width="5" height="5" style="color:#8FB2DE;animation:mfall 2.9s linear 1.6s infinite"></use>
+  <use href="#flake" x="50" y="3" width="4" height="4" style="color:#B8D3F0;animation:mfall 3.1s linear 2.1s infinite"></use>
+</svg>
+</sc-if>
+
+<sc-if value="{{ isTet }}" hint-placeholder-val="{{ false }}">
+<svg width="{{ px }}" height="{{ px }}" viewBox="0 0 64 64" aria-hidden="true">
+  <g filter="url(#paint)">
+    <path class="o" d="M10 20 Q32 14 54 20 Q58 40 54 58 Q32 62 10 58 Q6 40 10 20 Z" fill="url(#gCake)"></path>
+    <path d="M17 17 Q16 40 17 60" fill="none" stroke="#4E9A4E" stroke-width="2.2" stroke-linecap="round" opacity="0.9"></path>
+    <path d="M47 17 Q48 40 47 60" fill="none" stroke="#4E9A4E" stroke-width="2.2" stroke-linecap="round" opacity="0.9"></path>
+    <path d="M8 28 Q32 26 56 28" fill="none" stroke="#4E9A4E" stroke-width="2.2" stroke-linecap="round" opacity="0.9"></path>
+    <path d="M8 54 Q32 56 56 54" fill="none" stroke="#4E9A4E" stroke-width="2.2" stroke-linecap="round" opacity="0.9"></path>
+    <path d="M22 22 L19 25 M40 24 L43 27 M24 58 L21 60 M12 40 L10 43" stroke="#5BA356" stroke-width="1.6" stroke-linecap="round" opacity="0.5"></path>
+    <path class="hl" d="M12 24 Q12 20 16 19"></path>
+    <path d="M38 22 Q42 18 46 14" fill="none" stroke="#8A5A2B" stroke-width="2.2" stroke-linecap="round"></path>
+    <circle class="o2" cx="47" cy="8.6" r="4.3" fill="url(#gGold)"></circle>
+    <circle class="o2" cx="51.4" cy="12" r="4.3" fill="url(#gGold)"></circle>
+    <circle class="o2" cx="49.7" cy="17.1" r="4.3" fill="url(#gGold)"></circle>
+    <circle class="o2" cx="44.3" cy="17.1" r="4.3" fill="url(#gGold)"></circle>
+    <circle class="o2" cx="42.6" cy="12" r="4.3" fill="url(#gGold)"></circle>
+    <circle cx="47" cy="13" r="2.2" fill="#E8892B"></circle>
+  </g>
+    <use href="#env" x="6" y="0" width="5" height="7" style="animation:mfall 3s linear 0.2s infinite"></use>
+  <use href="#env" x="20" y="0" width="4.5" height="6.3" style="animation:mfall 2.7s linear 1.2s infinite"></use>
+  <use href="#env" x="33" y="0" width="5" height="7" style="animation:mfall 3.3s linear 0.7s infinite"></use>
+  <use href="#env" x="57" y="1" width="4.5" height="6.3" style="animation:mfall 2.8s linear 1.7s infinite"></use>
+  <use href="#env" x="2" y="8" width="4" height="5.6" style="animation:mfall 3.5s linear 2.3s infinite"></use>
+</svg>
+</sc-if>
+
+<sc-if value="{{ isMid }}" hint-placeholder-val="{{ false }}">
+<svg width="{{ px }}" height="{{ px }}" viewBox="0 0 64 64" aria-hidden="true">
+  <g filter="url(#paint)">
+    <path d="M32 7 L32 1" fill="none" stroke="#7A4A32" stroke-width="2.2" stroke-linecap="round"></path>
+    <path class="o" d="M32 7 L39.6 23.5 L57.7 25.7 L44.4 38 L47.9 55.8 L32 47 L16.1 55.8 L19.6 38 L6.3 25.7 L24.4 23.5 Z" fill="url(#gGold)"></path>
+    <circle cx="32" cy="32" r="11" fill="#FFF6C2" opacity="0.55"></circle>
+    <path class="hl" d="M30 13 L26 21"></path>
+    <path d="M26 58 L24 63 M32 55 L32 63 M38 58 L40 63" fill="none" stroke="#E8452C" stroke-width="2.2" stroke-linecap="round"></path>
+  </g>
+  <use href="#cake" x="2" y="0" width="7" height="7" style="animation:mfall 3.2s linear 0.1s infinite"></use>
+  <use href="#lantern" x="55" y="0" width="6" height="7.6" style="color:#E8453C;animation:mfall 2.8s linear 1.2s infinite"></use>
+  <use href="#cake" x="0" y="14" width="6" height="6" style="animation:mfall 3.4s linear 0.6s infinite"></use>
+  <use href="#cake" x="57" y="12" width="6" height="6" style="animation:mfall 3s linear 1.9s infinite"></use>
+</svg>
+</sc-if>
+
+<sc-if value="{{ isHalloween }}" hint-placeholder-val="{{ false }}">
+<svg width="{{ px }}" height="{{ px }}" viewBox="0 0 64 64" aria-hidden="true">
+  <g filter="url(#paint)">
+    <path class="o" d="M32 16 Q58 14 58 38 Q58 60 32 58 Q6 60 6 38 Q6 14 32 16 Z" fill="url(#gOrange)"></path>
+    <path d="M22 17 Q12 38 22 57" fill="none" stroke="#C9701F" stroke-width="2.2" stroke-linecap="round" opacity="0.8"></path>
+    <path d="M42 17 Q52 38 42 57" fill="none" stroke="#C9701F" stroke-width="2.2" stroke-linecap="round" opacity="0.8"></path>
+    <path class="o2" d="M29 17 Q28 8 35 5 L39 9 Q34 11 35 17 Z" fill="url(#gStem)"></path>
+    <path class="o2" d="M38 11 Q46 4 52 10 Q46 14 39 13" fill="url(#gStem)"></path>
+    <path class="hl" d="M12 26 Q12 21 17 20"></path>
+  </g>
+  <use href="#candy" x="3" y="0" width="10" height="6.2" style="color:#F08A24;animation:mfall 3.2s linear 0.3s infinite"></use>
+  <use href="#candy" x="22" y="0" width="9" height="5.6" style="color:#9B6BD0;animation:mfall 2.8s linear 1.3s infinite"></use>
+  <use href="#candy" x="46" y="0" width="10" height="6.2" style="color:#6CBF5A;animation:mfall 3.5s linear 0.8s infinite"></use>
+  <use href="#candy" x="54" y="6" width="8" height="5" style="color:#F08A24;animation:mfall 3s linear 1.9s infinite"></use>
+</svg>
+</sc-if>
+
+<sc-if value="{{ isBonfire }}" hint-placeholder-val="{{ false }}">
+<svg width="{{ px }}" height="{{ px }}" viewBox="0 0 64 64" aria-hidden="true">
+  <g transform="rotate(10 32 32)">
+    <g filter="url(#paint)">
+      <path class="o2" d="M27 52 Q32 66 37 52 Z" fill="url(#gFlame)"></path>
+      <path class="o2" d="M20 42 Q8 50 10 58 Q18 56 22 50 Z" fill="url(#gFin)"></path>
+      <path class="o2" d="M44 42 Q56 50 54 58 Q46 56 42 50 Z" fill="url(#gFin)"></path>
+      <path class="o" d="M20 22 Q20 8 32 2 Q44 8 44 22 L44 50 Q44 54 40 54 L24 54 Q20 54 20 50 Z" fill="url(#gRocket)"></path>
+      <path class="hl" d="M24 14 Q25 9 29 7"></path>
+    </g>
+      </g>
+  <use href="#burst" x="2" y="4" width="10" height="10" style="color:#F5A524;transform-box:fill-box;transform-origin:center;animation:mtwinkle 2.2s ease-in-out 0.2s infinite"></use>
+  <use href="#burst" x="52" y="2" width="10" height="10" style="color:#D6458A;transform-box:fill-box;transform-origin:center;animation:mtwinkle 2.6s ease-in-out 1s infinite"></use>
+  <use href="#burst" x="2" y="38" width="8" height="8" style="color:#4D8FE0;transform-box:fill-box;transform-origin:center;animation:mtwinkle 2.4s ease-in-out 0.6s infinite"></use>
+  <use href="#burst" x="54" y="36" width="8" height="8" style="color:#E8552B;transform-box:fill-box;transform-origin:center;animation:mtwinkle 2.8s ease-in-out 1.5s infinite"></use>
+</svg>
+</sc-if>
+
+<sc-if value="{{ isEaster }}" hint-placeholder-val="{{ false }}">
+<svg width="{{ px }}" height="{{ px }}" viewBox="0 0 64 64" aria-hidden="true">
+  <g filter="url(#paint)">
+    <path class="o2" d="M24 19 Q15 6 20 2 Q27 3 29 18 Z" fill="url(#gWhite)"></path>
+    <path class="o2" d="M40 19 Q49 6 44 2 Q37 3 35 18 Z" fill="url(#gWhite)"></path>
+    <path d="M22 14 Q20 9 22 6" fill="none" stroke="#FFB3C8" stroke-width="2.2" stroke-linecap="round"></path>
+    <path d="M42 14 Q44 9 42 6" fill="none" stroke="#FFB3C8" stroke-width="2.2" stroke-linecap="round"></path>
+    <path class="o" d="M32 16 Q51 16 53 40 Q53 60 32 60 Q11 60 11 40 Q13 16 32 16 Z" fill="url(#gPink)"></path>
+    <path d="M17 56 L22 52 L27 56 L32 52 L37 56 L42 52 L47 56" fill="none" stroke="#9AD8C0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path>
+    <circle cx="18" cy="27" r="2.2" fill="#C9B6F2"></circle>
+    <circle cx="46" cy="25" r="2.2" fill="#C9B6F2"></circle>
+    <path class="hl" d="M19 33 Q19 29 22 27"></path>
+  </g>
+  <use href="#egg" x="4" y="0" width="5" height="6.5" style="color:#F7A8C8;animation:mfall 3.2s linear 0.2s infinite"></use>
+  <use href="#carrot" x="21" y="0" width="4" height="7" style="animation:mfall 2.8s linear 1.2s infinite"></use>
+  <use href="#flower" x="43" y="0" width="6" height="6" style="color:#8ECDF0;animation:mfall 3.4s linear 0.7s infinite"></use>
+  <use href="#egg" x="56" y="1" width="5" height="6.5" style="color:#FFD166;animation:mfall 3s linear 1.8s infinite"></use>
+</svg>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":null,"default":"default"},"px":{"editor":null,"default":"48"},"eye":{"editor":null,"default":"3"},"mouth":{"editor":null,"default":"M28 46 Q32 49 36 46"},"mood":{"editor":null,"default":"calm"},"$preview":{"width":120,"height":120}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const t = this.props.theme || 'default';
+    const m = this.props.mood || 'calm';
+    return {
+      px: this.props.px || '48',
+      eye: this.props.eye || '3',
+      mouth: this.props.mouth || 'M28 46 Q32 49 36 46',
+      moodAnim: m === 'happy' ? 'mhop 0.7s ease-out 3' : m === 'worried' ? 'mshake 2.2s ease-in-out infinite' : 'mbob 3s ease-in-out infinite',
+      isDefault: t === 'default', isChristmas: t === 'christmas', isTet: t === 'tet',
+      isMid: t === 'midautumn', isHalloween: t === 'halloween', isBonfire: t === 'bonfire', isEaster: t === 'easter'
+    };
+  }
+}
+</script>
+</body>
+</html>

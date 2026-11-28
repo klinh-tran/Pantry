@@ -1,0 +1,525 @@
+package app.mypantry.fridge.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationEventHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import app.mypantry.fridge.db.Category
+import app.mypantry.fridge.domain.formatQty
+import app.mypantry.fridge.domain.FieldLimits
+import app.mypantry.fridge.domain.AddNext
+import app.mypantry.fridge.domain.AddStage
+import app.mypantry.fridge.domain.SaveResult
+import app.mypantry.fridge.domain.addFlowNext
+import app.mypantry.fridge.domain.suggestCategory
+import kotlinx.coroutines.delay
+
+private val FridgeBody = Color(0xFFFFF3C9)
+private val FridgeDoorColor = Color(0xFFCFE8F7)
+private val FridgeLine = Color(0xFF2B4A5E)
+private val Shelf = Color(0xFFE3D49A)
+
+/** Line being edited in the sheet: index into the lines, or -1 for a new line. */
+private const val NEW_LINE = -1
+private const val NO_SHEET = -2
+
+/**
+ * Full-screen Add flow: fridge door opens → pick a source → review editable lines → confirm →
+ * items hop into the fridge. Nothing is saved until Confirm. [motion] false = no animations
+ * (reduced motion or the effects switch is off).
+ */
+@Composable
+fun AddFlow(
+    categories: List<Category>, saving: Boolean, motion: Boolean, saveResult: SaveResult,
+    lookup: LookupUi, onScan: (String) -> Unit, onLookupUsed: (Long) -> Unit, onCancelLookup: () -> Unit,
+    readText: (suspend (String) -> String?)?,
+    receipt: ReceiptUi, onReadReceipt: (List<String>) -> Unit, onReceiptUsed: (Long) -> Unit,
+    onCancelReceipt: () -> Unit, onDiscardPhotos: (List<String>) -> Unit, onReceiptPhotoAdded: (String) -> Unit,
+    onConfirm: (List<ItemForm>) -> Boolean, onClose: () -> Unit,
+) {
+    var stage by rememberSaveable { mutableStateOf(AddStage.Choose) }
+    var lines by rememberSaveable(stateSaver = ItemFormListSaver) { mutableStateOf(emptyList<ItemForm>()) }
+    var sheetFor by rememberSaveable { mutableIntStateOf(NO_SHEET) }
+    // Lines shown before this count slide in one after another; later ones slide in on their own.
+    var staggered by rememberSaveable { mutableIntStateOf(0) }
+    var filingDone by rememberSaveable { mutableStateOf(false) }
+    // A new line's starting values (from a scan or photo) and the note shown above the form.
+    var draft by rememberSaveable(stateSaver = NullableItemFormSaver) { mutableStateOf<ItemForm?>(null) }
+    var sheetNote by rememberSaveable { mutableStateOf<String?>(null) }
+    val leaveCamera = { onCancelLookup(); stage = if (lines.isEmpty()) AddStage.Choose else AddStage.Review }
+    // Receipt photos waiting to be read, in order (newline-separated, so it survives rotation).
+    var receiptPhotosText by rememberSaveable { mutableStateOf("") }
+    val receiptPhotos = receiptPhotosText.split('\n').filter { it.isNotEmpty() }
+    var receiptMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    val leaveReceipt = {
+        onCancelReceipt()
+        onDiscardPhotos(receiptPhotos)
+        receiptPhotosText = ""; receiptMessage = null
+        stage = if (lines.isEmpty()) AddStage.Choose else AddStage.Review
+    }
+
+    // Receipt read: its lines join the review (all editable); nothing found keeps you on the receipt screen.
+    LaunchedEffect(receipt) {
+        val r = receipt as? ReceiptUi.Ready ?: return@LaunchedEffect
+        receiptPhotosText = "" // read and deleted by the view model
+        if (r.forms.isNotEmpty()) {
+            if (lines.isEmpty()) staggered = r.forms.size
+            lines = lines + r.forms
+            receiptMessage = null
+            stage = AddStage.Review
+        } else {
+            receiptMessage = r.message
+        }
+        onReceiptUsed(r.id)
+    }
+
+    // A lookup answer: found → a review line; otherwise the manual form with the barcode filled in.
+    LaunchedEffect(lookup) {
+        val r = lookup as? LookupUi.Ready ?: return@LaunchedEffect
+        val form = when {
+            r.form.categoryId != null -> r.form // your own product: its category
+            else -> r.form.copy(categoryHint = r.categoryName).let { it.copy(categoryId = categories.idForName(it.suggestedCategoryName()) ?: categories.otherId(), categoryGuessed = true) }
+        }
+        if (r.found && form.name.isNotBlank()) {
+            if (lines.isEmpty()) staggered = 1
+            lines = lines + form
+            stage = AddStage.Review
+        } else {
+            draft = form
+            sheetNote = r.message
+            sheetFor = NEW_LINE
+            stage = if (lines.isEmpty()) AddStage.Choose else AddStage.Review
+        }
+        onLookupUsed(r.id)
+    }
+
+    // Close only once saved (and the hop has finished); a failure returns to Review with the lines intact.
+    LaunchedEffect(stage, filingDone, saveResult) {
+        when (addFlowNext(stage, filingDone, saveResult)) {
+            AddNext.Close -> onClose()
+            AddNext.BackToReview -> { stage = AddStage.Review; filingDone = false }
+            AddNext.Stay -> Unit
+        }
+    }
+
+    // System back steps back one stage; ignored while the hop animation plays.
+    NavigationEventHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        onBackCompleted = {
+            // While saving, stay put: leaving now could drop the result or the lines.
+            if (!saving) when (stage) {
+                AddStage.Review -> stage = AddStage.Choose
+                AddStage.Choose -> onClose()
+                AddStage.Scan, AddStage.Photo -> leaveCamera()
+                AddStage.Receipt -> leaveReceipt()
+                AddStage.Filing -> Unit
+            }
+        },
+    )
+
+    val emojiFor = { f: ItemForm -> categories.firstOrNull { it.id == f.categoryId }?.emoji ?: "🛒" }
+
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+      Box(Modifier.fillMaxSize().safeDrawingPadding()) { // drawn outside the Scaffold, so keep clear of system bars
+        when (stage) {
+            AddStage.Choose -> ChooseSource(
+                motion = motion, pending = lines.size,
+                onType = { draft = null; sheetNote = null; sheetFor = NEW_LINE },
+                onScan = { stage = AddStage.Scan },
+                onPhoto = { stage = AddStage.Photo },
+                onReceipt = { receiptMessage = null; stage = AddStage.Receipt },
+                onBackToReview = { stage = AddStage.Review },
+                onClose = onClose,
+            )
+            AddStage.Review -> ReviewLines(
+                lines = lines, categories = categories, saving = saving, motion = motion, staggered = staggered,
+                error = (saveResult as? SaveResult.Failed)?.message,
+                onChange = { i, f -> lines = lines.toMutableList().also { it[i] = f } },
+                onRemove = { i -> lines = lines.toMutableList().also { it.removeAt(i) }; staggered = minOf(staggered, lines.size) },
+                onEditDetails = { sheetFor = it },
+                onAddLine = { draft = null; sheetNote = null; sheetFor = NEW_LINE },
+                onBack = { stage = AddStage.Choose },
+                onConfirm = {
+                    if (onConfirm(lines) && motion) { filingDone = false; stage = AddStage.Filing }
+                },
+            )
+            AddStage.Scan -> CameraScreen(
+                CameraMode.Barcode, motion, lookingUp = lookup is LookupUi.Looking,
+                onBarcode = onScan, onPhoto = {}, onCancel = leaveCamera,
+            )
+            AddStage.Photo -> CameraScreen(
+                CameraMode.Photo, motion, lookingUp = false, onBarcode = {},
+                onPhoto = { path ->
+                    draft = ItemForm(photoPath = path)
+                    sheetNote = null // the sheet reads the label and says what it found
+                    sheetFor = NEW_LINE
+                    stage = if (lines.isEmpty()) AddStage.Choose else AddStage.Review
+                },
+                onCancel = leaveCamera,
+            )
+            AddStage.Receipt -> ReceiptCapture(
+                photos = receiptPhotos, reading = receipt is ReceiptUi.Reading, message = receiptMessage, motion = motion,
+                onAddPhoto = { p -> onReceiptPhotoAdded(p); receiptMessage = null; receiptPhotosText = (receiptPhotos + p).joinToString("\n") },
+                onRemovePhoto = { p -> onDiscardPhotos(listOf(p)); receiptPhotosText = (receiptPhotos - p).joinToString("\n") },
+                onRead = { onReadReceipt(receiptPhotos) },
+                onCancel = leaveReceipt,
+            )
+            AddStage.Filing -> FilingAnimation(lines.filter { it.name.isNotBlank() }.map(emojiFor), onDone = { filingDone = true })
+        }
+      }
+    }
+
+    if (sheetFor != NO_SHEET) {
+        val idx = sheetFor
+        EditSheet(
+            initial = lines.getOrNull(idx) ?: draft ?: ItemForm(),
+            categories = categories, saving = false,
+            title = if (idx == NEW_LINE) "Type a name" else "Edit line",
+            saveLabel = if (idx == NEW_LINE) "Add to review" else "Done",
+            note = if (idx == NEW_LINE) sheetNote else null,
+            readText = readText,
+            readInitialPhoto = idx == NEW_LINE && draft?.photoPath != null,
+            onDismiss = { sheetFor = NO_SHEET; draft = null; sheetNote = null },
+            onSave = { f ->
+                draft = null; sheetNote = null
+                if (idx in lines.indices) {
+                    lines = lines.toMutableList().also { it[idx] = f }
+                } else {
+                    if (stage == AddStage.Choose && lines.isEmpty()) staggered = 1
+                    lines = lines + f
+                }
+                sheetFor = NO_SHEET
+                stage = AddStage.Review
+            },
+            onUseUp = {},
+        )
+    }
+}
+
+/** The fridge: body, optional contents, and a door hinged on the left (no face). */
+@Composable
+private fun Fridge(width: Dp, height: Dp, doorAngle: () -> Float, contents: @Composable BoxScope.() -> Unit = {}) {
+    val shape = RoundedCornerShape(width * 0.17f)
+    Box(Modifier.size(width, height).clearAndSetSemantics {}) {
+        Box(Modifier.fillMaxSize().background(FridgeBody, shape).border(3.dp, FridgeLine, shape), content = contents)
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    rotationY = doorAngle()
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    cameraDistance = 10f * density
+                }
+                .background(FridgeDoorColor, shape).border(3.dp, FridgeLine, shape),
+        )
+    }
+}
+
+@Composable
+private fun ChooseSource(
+    motion: Boolean, pending: Int, onType: () -> Unit, onScan: () -> Unit, onPhoto: () -> Unit, onReceipt: () -> Unit,
+    onBackToReview: () -> Unit, onClose: () -> Unit,
+) {
+    val door = remember { Animatable(if (motion) 0f else -108f) }
+    LaunchedEffect(Unit) {
+        if (motion) { delay(150); door.animateTo(-108f, tween(900, easing = FastOutSlowInEasing)) }
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Add to pantry", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClose) { Text("Close") }
+        }
+        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Fridge(112.dp, 148.dp, { door.value })
+        }
+        SourceCard("Type a name", "Always available.", primary = true, onClick = onType)
+        SourceCard("Scan a barcode", "Name, brand and picture from Open Food Facts. You check it first.", onClick = onScan)
+        SourceCard("Photo of an item", "For loose produce. Your photo is kept as the image.", onClick = onPhoto)
+        SourceCard("Receipt / checkout screen", "Paper receipt or self-checkout screen. Several photos for a long one.", onClick = onReceipt)
+        if (pending > 0) {
+            OutlinedButton(onClick = onBackToReview, modifier = Modifier.fillMaxWidth()) {
+                Text("Back to review ($pending ${if (pending == 1) "line" else "lines"})")
+            }
+        }
+    }
+}
+
+/** A source option; with no [onClick] it shows a "Coming soon" state and can't be tapped. */
+@Composable
+private fun SourceCard(title: String, sub: String, primary: Boolean = false, onClick: (() -> Unit)? = null) {
+    val cs = MaterialTheme.colorScheme
+    val enabled = onClick != null
+    val colors = if (primary) CardDefaults.cardColors(containerColor = cs.primary, contentColor = cs.onPrimary)
+    else CardDefaults.cardColors(containerColor = cs.surface, contentColor = cs.onSurface)
+    val body: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                Text(sub, style = MaterialTheme.typography.bodyMedium, color = if (primary) cs.onPrimary else cs.onSurfaceVariant)
+            }
+            if (!enabled) {
+                Surface(color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer, shape = RoundedCornerShape(50)) {
+                    Text("Coming soon", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                }
+            }
+        }
+    }
+    val shape = RoundedCornerShape(22.dp)
+    val border = if (primary) null else BorderStroke(2.dp, cs.outlineVariant)
+    if (onClick != null) Card(onClick = onClick, shape = shape, colors = colors, border = border, modifier = Modifier.fillMaxWidth()) { body() }
+    else Card(shape = shape, colors = colors, border = border, modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 0.6f }) { body() }
+}
+
+@Composable
+private fun ReviewLines(
+    lines: List<ItemForm>, categories: List<Category>, saving: Boolean, motion: Boolean, staggered: Int, error: String?,
+    onChange: (Int, ItemForm) -> Unit, onRemove: (Int) -> Unit, onEditDetails: (Int) -> Unit,
+    onAddLine: () -> Unit, onBack: () -> Unit, onConfirm: () -> Unit,
+) {
+    val count = lines.count { it.name.isNotBlank() }
+    val valid = count > 0 && lines.all { it.name.isBlank() || (it.canSave && it.qty > 0) }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp)) {
+            TextButton(onClick = onBack, enabled = !saving, modifier = Modifier.offset(x = (-12).dp)) { Text("‹ Back") }
+            Text("Review", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+            Text(
+                when {
+                    lines.any { it.receiptRaw != null } -> "Read from your receipt. Lines marked \"Check this\" need a look."
+                    lines.any { it.barcode != null } -> "Scanned lines come from Open Food Facts or your pantry"
+                    else -> "Typed by you"
+                },
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Nothing is saved until you confirm. Everything is editable. Brands and flavours stay separate.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (error != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
+                ) { Text("⚠️ $error", fontWeight = FontWeight.Bold, modifier = Modifier.padding(14.dp)) }
+            }
+            lines.forEachIndexed { i, f ->
+                key(i) {
+                    SlideIn(motion, delayMs = if (i < staggered) i * 120 else 0) {
+                        ReviewLine(f, categories, { onChange(i, it) }, { onRemove(i) }, { onEditDetails(i) })
+                    }
+                }
+            }
+            OutlinedButton(onClick = onAddLine, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("+ Add a missing line") }
+        }
+        Surface(tonalElevation = 2.dp) {
+            Button(
+                onClick = onConfirm, enabled = valid && !saving,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 54.dp), // grows at large font sizes
+            ) {
+                Text(
+                    when {
+                        saving -> "Saving…"
+                        error != null -> "Try again"
+                        count == 1 -> "Add 1 item to pantry"
+                        else -> "Add $count items to pantry"
+                    },
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+    }
+}
+
+/** Demo "slideIn": 40dp from the right and faded, to place, over 0.4s. */
+@Composable
+private fun SlideIn(motion: Boolean, delayMs: Int, content: @Composable () -> Unit) {
+    val t = remember { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(Unit) { if (motion) t.animateTo(1f, tween(400, delayMillis = delayMs, easing = FastOutSlowInEasing)) }
+    Box(Modifier.graphicsLayer { translationX = (1f - t.value) * 40.dp.toPx(); alpha = t.value }) { content() }
+}
+
+@Composable
+private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemForm) -> Unit, onRemove: () -> Unit, onDetails: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val category = categories.firstOrNull { it.id == f.categoryId }
+    val suggested = f.categoryGuessed && f.suggestedCategoryName() != null
+    Card(
+        shape = RoundedCornerShape(20.dp), border = BorderStroke(2.dp, cs.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = cs.surface), modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            f.receiptRaw?.let { Text("Read as: $it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ItemImage(f.imageUrl, f.photoPath, category?.emoji ?: "🛒", showOwnPhoto = f.showOwnPhoto)
+                    TextButton(onClick = onDetails) { Text("Details") }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(f.name, { onChange(f.copy(name = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_NAME).withSuggestedCategory(categories)) }, label = { Text(suggestedLabel("Item name", SUGGESTED_NAME in f.suggested)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(f.brand, { onChange(f.copy(brand = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_BRAND)) }, label = { Text(suggestedLabel("Brand", SUGGESTED_BRAND in f.suggested)) }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(f.variant, { onChange(f.copy(variant = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_VARIANT)) }, label = { Text(suggestedLabel("Flavour / type", SUGGESTED_VARIANT in f.suggested)) }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    Surface(
+                        onClick = { open = true }, shape = RoundedCornerShape(50),
+                        color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Category: ${category?.name ?: "none"}${if (suggested) ", suggested" else ""}. Change"
+                        },
+                    ) {
+                        Text(
+                            "${category?.emoji ?: ""} ${category?.name ?: "Choose category"}${if (suggested) " · Suggested" else ""} ▾".trim(),
+                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        )
+                    }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        categories.forEach { c ->
+                            DropdownMenuItem(text = { Text("${c.emoji}  ${c.name}") }, onClick = { onChange(f.copy(categoryId = c.id, categoryGuessed = false)); open = false })
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Stepper(
+                    formatQty(f.qty), f.name.ifBlank { "line" },
+                    onMinus = { onChange(f.copy(qty = (f.qty - 1).coerceAtLeast(1.0))) },
+                    onPlus = { onChange(f.copy(qty = f.qty + 1)) }, minusEnabled = f.qty > 1,
+                )
+                TextButton(onClick = onRemove, modifier = Modifier.semantics { contentDescription = "Remove line" }) {
+                    Text("×", style = MaterialTheme.typography.titleLarge, color = cs.error, modifier = Modifier.clearAndSetSemantics {})
+                }
+            }
+            f.useByDays?.let {
+                Text("Use within $it ${if (it == 1L) "day" else "days"}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            when {
+                f.receiptNote == RECEIPT_CHECK && f.receiptFingerprint() == f.receiptGuess ->
+                    Text("Check this: not sure about this one.", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF8A3B12))
+                f.receiptNote == RECEIPT_LEARNED && f.receiptFingerprint() == f.receiptGuess ->
+                    Text("Matched from your earlier corrections.", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF1D4A30))
+                f.receiptRaw != null && f.receiptFingerprint() != f.receiptGuess ->
+                    Text("Corrected: this receipt line will be recognised next time.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Door swings open, items hop onto the shelves (up to 6 shown), door closes, then [onDone]. */
+@Composable
+private fun FilingAnimation(emojis: List<String>, onDone: () -> Unit) {
+    val shown = emojis.take(6)
+    val clock = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        clock.animateTo(2.6f, tween(2600, easing = LinearEasing))
+        delay(200)
+        onDone()
+    }
+    Column(
+        // Top gap leaves room for the "Added N items" banner above the title.
+        Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 140.dp, bottom = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val n = emojis.size
+        Text(
+            "Putting $n ${if (n == 1) "item" else "items"} away…",
+            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
+        )
+        Text("Almost done", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            val doorAngle = {
+                val f = clock.value / 2.6f
+                keyframes(f, 0f to 0f, 0.12f to -108f, 0.82f to -108f, 1f to 0f)
+            }
+            Fridge(170.dp, 224.dp, doorAngle) {
+                Box(Modifier.offset(y = 74.dp).fillMaxWidth().height(3.dp).background(Shelf))
+                Box(Modifier.offset(y = 148.dp).fillMaxWidth().height(3.dp).background(Shelf))
+                shown.forEachIndexed { k, emoji ->
+                    val start = 0.5f + k * 0.28f
+                    Box(
+                        Modifier.offset(x = if (k % 2 == 0) 16.dp else 96.dp, y = (12 + (k / 2) * 74).dp).size(44.dp)
+                            .graphicsLayer {
+                                // Demo "hop": up from below, overshoot to 1.12, settle.
+                                val p = ((clock.value - start) / 0.5f).coerceIn(0f, 1f)
+                                translationY = keyframes(p, 0f to 90f, 0.6f to -10f, 1f to 0f) * density
+                                val s = keyframes(p, 0f to 0.4f, 0.6f to 1.12f, 1f to 1f)
+                                scaleX = s; scaleY = s
+                                alpha = keyframes(p, 0f to 0f, 0.6f to 1f, 1f to 1f)
+                            }
+                            .background(Color.White, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
+                }
+            }
+        }
+    }
+}

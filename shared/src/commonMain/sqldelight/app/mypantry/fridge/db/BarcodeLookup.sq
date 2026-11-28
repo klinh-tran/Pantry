@@ -1,0 +1,22 @@
+-- Open Food Facts answers, so each barcode is looked up once. found = 0 remembers "not on OFF".
+-- fetchedOn is epoch days. Not pantry data: never backed up.
+CREATE TABLE BarcodeLookup (
+    barcode TEXT NOT NULL PRIMARY KEY,
+    found INTEGER NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    brand TEXT NOT NULL DEFAULT '',
+    variant TEXT NOT NULL DEFAULT '',
+    categoryHint TEXT NOT NULL DEFAULT '',
+    imageUrl TEXT,
+    fetchedOn INTEGER NOT NULL
+);
+
+get:
+SELECT * FROM BarcodeLookup WHERE barcode = ?;
+
+put:
+INSERT OR REPLACE INTO BarcodeLookup(barcode, found, name, brand, variant, categoryHint, imageUrl, fetchedOn)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+count:
+SELECT COUNT(*) FROM BarcodeLookup;

@@ -1,0 +1,568 @@
+package app.mypantry.fridge.ui
+
+import androidx.compose.runtime.saveable.Saver
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.mypantry.fridge.data.AppContainer
+import app.mypantry.fridge.db.Category
+import app.mypantry.fridge.domain.PantryEntry
+import app.mypantry.fridge.domain.FallingFx
+import app.mypantry.fridge.domain.PantryView
+import app.mypantry.fridge.domain.ThemeChoice
+import app.mypantry.fridge.domain.Streak
+import app.mypantry.fridge.domain.UseByEdit
+import app.mypantry.fridge.data.backup.BackupContents
+import app.mypantry.fridge.data.backup.BackupException
+import app.mypantry.fridge.data.backup.ImportMode
+import app.mypantry.fridge.data.backup.ImportSummary
+import app.mypantry.fridge.data.backup.ParseResult
+import kotlin.coroutines.cancellation.CancellationException
+import app.mypantry.fridge.domain.CategoryNames
+import app.mypantry.fridge.domain.suggestCategory
+import app.mypantry.fridge.domain.SaveResult
+import app.mypantry.fridge.data.repo.NewStock
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import app.mypantry.fridge.data.lookup.LookupResult
+import app.mypantry.fridge.domain.Barcodes
+import app.mypantry.fridge.domain.PhotoSuggestion
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
+import app.mypantry.fridge.domain.MealIdea
+import app.mypantry.fridge.domain.mealIdeas
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
+import kotlin.time.Clock
+
+/** What the Add/Edit form edits. stockId == null means "new item". */
+data class ItemForm(
+    val stockId: Long? = null,
+    val productId: Long? = null,
+    val name: String = "",
+    val brand: String = "",
+    val variant: String = "",
+    val categoryId: Long? = null,
+    val qty: Double = 1.0,
+    val useByDays: Long? = null,
+    val photoPath: String? = null,
+    val imageUrl: String? = null,
+    val emoji: String = "",
+    /** True while the category is the automatic suggestion (re-suggested as the name changes); a manual pick clears it. */
+    val categoryGuessed: Boolean = false,
+    /** When the stock line was added (null for a new item: today). */
+    val addedOn: LocalDate? = null,
+    /** Only set when the stored date is before [addedOn]; see [UseByEdit]. Never set together with [useByDays]. */
+    val useByDate: LocalDate? = null,
+    /** The product's barcode (from a scan, or typed); editable. */
+    val barcode: String? = null,
+    /** Fields filled from a photo's label ([SUGGESTED_NAME]…), shown as "Suggested" until edited. */
+    val suggested: Set<String> = emptySet(),
+    /** Receipt line as printed ("Read as"), or null when the line didn't come from a receipt. */
+    val receiptRaw: String? = null,
+    /** [receiptFingerprint] when suggested, to notice a correction. */
+    val receiptGuess: String? = null,
+    /** [RECEIPT_PLAIN], [RECEIPT_CHECK] or [RECEIPT_LEARNED]. */
+    val receiptNote: Int = RECEIPT_PLAIN,
+    /**
+     * Category name from the other words on the photo label, receipt line or Open Food Facts entry,
+     * used while the name itself doesn't suggest one (instead of Other).
+     */
+    val categoryHint: String? = null,
+    /** Photo source: true = the user's photo, false = the Open Food Facts image (default). Only offered when there are both. */
+    val showOwnPhoto: Boolean = false,
+) {
+    val canSave get() = name.isNotBlank() && categoryId != null
+    val useBy get() = UseByEdit(useByDays, if (useByDays != null) null else useByDate)
+    fun withUseBy(u: UseByEdit) = copy(useByDays = u.days, useByDate = u.date)
+}
+
+/** Keeps an open form across rotation, folding and process death. */
+val ItemFormSaver: Saver<ItemForm, List<Any?>> = Saver(
+    save = {
+        listOf(
+            it.stockId, it.productId, it.name, it.brand, it.variant, it.categoryId, it.qty, it.useByDays, it.photoPath, it.imageUrl, it.emoji,
+            it.categoryGuessed, it.addedOn?.toEpochDays(), it.useByDate?.toEpochDays(), it.barcode,
+            it.suggested.sorted().joinToString(","), it.receiptRaw, it.receiptGuess, it.receiptNote, it.categoryHint, it.showOwnPhoto,
+        )
+    },
+    restore = {
+        ItemForm(
+            it[0] as Long?, it[1] as Long?, it[2] as String, it[3] as String, it[4] as String, it[5] as Long?,
+            it[6] as Double, it[7] as Long?, it[8] as String?, it[9] as String?, it[10] as String,
+            it.getOrNull(11) as Boolean? ?: false, // older saved state has no flag
+            (it.getOrNull(12) as Long?)?.let { d -> LocalDate.fromEpochDays(d) },
+            (it.getOrNull(13) as Long?)?.let { d -> LocalDate.fromEpochDays(d) },
+            it.getOrNull(14) as String?,
+            (it.getOrNull(15) as String?)?.split(',')?.filter { s -> s.isNotEmpty() }?.toSet() ?: emptySet(),
+            it.getOrNull(16) as String?, it.getOrNull(17) as String?, it.getOrNull(18) as Int? ?: RECEIPT_PLAIN, it.getOrNull(19) as String?, it.getOrNull(20) as Boolean? ?: false,
+        )
+    },
+)
+
+/** A list of forms (the Add review lines), kept across rotation and process death. */
+val ItemFormListSaver: Saver<List<ItemForm>, Any> = Saver(
+    save = { list -> ArrayList(list.map { with(ItemFormSaver) { save(it) } }) },
+    restore = { saved -> (saved as List<*>).mapNotNull { ItemFormSaver.restore(it as List<Any?>) } },
+)
+
+/** A short celebration banner; [id] makes repeats distinct so each one shows again. */
+data class Cheer(val id: Long, val message: String, val streak: Int? = null, val held: Boolean = false)
+
+/** Same, where null means no form is open. */
+val NullableItemFormSaver: Saver<ItemForm?, List<Any?>> = Saver(
+    save = { f -> f?.let { with(ItemFormSaver) { save(it) } } },
+    restore = { ItemFormSaver.restore(it) },
+)
+
+fun PantryEntry.toForm(): ItemForm {
+    val u = UseByEdit.of(stock.addedOn, stock.useByDays, stock.useByDate)
+    return ItemForm(
+        stockId = stock.id, productId = product.id, name = product.name, brand = product.brand,
+        variant = product.variant, categoryId = product.categoryId, qty = stock.qty,
+        useByDays = u.days, photoPath = stock.userPhotoPath, imageUrl = product.officialImageUrl,
+        emoji = categoryEmoji, addedOn = stock.addedOn, useByDate = u.date, barcode = product.barcode,
+        showOwnPhoto = stock.showOwnPhoto,
+    )
+}
+
+const val SUGGESTED_NAME = "name"
+const val SUGGESTED_BRAND = "brand"
+const val SUGGESTED_VARIANT = "variant"
+
+/**
+ * Fills only the fields that are still empty from a photo's label, and marks them "Suggested".
+ * Nothing the user typed is overwritten, and nothing is saved here.
+ */
+fun ItemForm.withPhotoSuggestion(s: PhotoSuggestion): ItemForm {
+    var out = this
+    val marks = suggested.toMutableSet()
+    if (name.isBlank() && s.name.isNotBlank()) { out = out.copy(name = s.name); marks += SUGGESTED_NAME }
+    if (brand.isBlank() && s.brand.isNotBlank()) { out = out.copy(brand = s.brand); marks += SUGGESTED_BRAND }
+    if (variant.isBlank() && s.variant.isNotBlank()) { out = out.copy(variant = s.variant); marks += SUGGESTED_VARIANT }
+    return out.copy(suggested = marks, categoryHint = s.categoryName ?: categoryHint)
+}
+
+fun List<Category>.idForName(name: String?): Long? = name?.let { n -> firstOrNull { it.name.equals(n, ignoreCase = true) }?.id }
+fun List<Category>.otherId(): Long? = idForName(CategoryNames.OTHER) ?: lastOrNull()?.id
+
+/** The category suggested for this form: from the name, else from the label's other words ([ItemForm.categoryHint]). */
+fun ItemForm.suggestedCategoryName(): String? = suggestCategory(name) ?: categoryHint
+
+/**
+ * New items only: while the category hasn't been picked by hand, follow the suggestion from the
+ * name, then from the other label words, falling back to Other. Existing items and manual picks are left alone.
+ */
+fun ItemForm.withSuggestedCategory(categories: List<Category>): ItemForm {
+    val auto = stockId == null && (categoryId == null || categoryGuessed)
+    if (!auto) return this
+    return copy(categoryId = categories.idForName(suggestedCategoryName()) ?: categories.otherId(), categoryGuessed = true)
+}
+
+fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
+
+const val POOF_MS = 380L
+
+/** A barcode lookup for the Add flow. [Ready] is handed over once ([id]) and then cleared. */
+sealed interface LookupUi {
+    data object Idle : LookupUi
+    data class Looking(val barcode: String) : LookupUi
+    /**
+     * [found] true: goes straight to a review line. false: the manual form opens with what we have
+     * (at least the barcode) and [message] at the top. [categoryName] is only a suggestion.
+     */
+    data class Ready(val id: Long, val form: ItemForm, val found: Boolean, val message: String?, val categoryName: String?) : LookupUi
+}
+
+/** Reading receipt photos for the Add flow; [Ready] is handed over once ([id]). */
+sealed interface ReceiptUi {
+    data object Idle : ReceiptUi
+    data class Reading(val photos: Int) : ReceiptUi
+    /** [forms] become review lines; [message] says why there are none. */
+    data class Ready(val id: Long, val forms: List<ItemForm>, val message: String?) : ReceiptUi
+}
+
+/** Photos taken but never saved are removed after this long (a form may still be open meanwhile). */
+const val UNUSED_PHOTO_AGE_MS = 24L * 60 * 60 * 1000
+
+/** Backup screen state. The checked backup is kept here, so Confirm never re-reads the file. */
+sealed interface BackupUi {
+    data object Idle : BackupUi
+    data class Busy(val text: String) : BackupUi
+    data class Message(val text: String, val error: Boolean) : BackupUi
+    data class Review(
+        val contents: BackupContents, val merge: ImportSummary, val currentItems: Int, val currentProducts: Int,
+    ) : BackupUi
+}
+
+private fun nowIso(): String = Clock.System.now().toString()
+private fun friendly(e: Throwable) = (e as? BackupException)?.message ?: "Something went wrong. Nothing was changed."
+
+class PantryViewModel(private val c: AppContainer) : ViewModel() {
+    val entries: StateFlow<List<PantryEntry>> =
+        c.stock.observeEntries().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val categories: StateFlow<List<Category>> =
+        c.categories.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Meal ideas, worked out on a background thread whenever stock changes (null until the first
+     * result). Straight from the database flow, so it never flashes "no ideas" before stock loads.
+     * Only runs while the Ideas tab collects it.
+     */
+    /** Today, moving on just after midnight while the app is on screen (use-by chips, Eat soon, theme, Ideas). */
+    val today: StateFlow<LocalDate> = app.mypantry.fridge.domain.todayTicks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), today())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val ideas: StateFlow<List<MealIdea>?> = kotlinx.coroutines.flow.combine(c.stock.observeEntries(), today) { e, d -> e to d }
+        .mapLatest { (e, d) -> mealIdeas(e, d) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** One writer at a time, in tap order. */
+    // Database and file work: one writer at a time, on the IO pool (reads in the repos use IO too).
+    private val writer = Dispatchers.IO.limitedParallelism(1)
+    private fun io(block: () -> Unit) { viewModelScope.launch(writer) { block() } }
+
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+
+    fun adjustQty(stockId: Long, delta: Double) = io { c.stock.adjustQty(stockId, delta) }
+    private val _poofingId = MutableStateFlow<Long?>(null)
+    /** The card currently playing its poof; it is deleted when the animation ends. */
+    val poofingId: StateFlow<Long?> = _poofingId.asStateFlow()
+
+    private val _cheer = MutableStateFlow<Cheer?>(null)
+    val cheer: StateFlow<Cheer?> = _cheer.asStateFlow()
+    private var cheerSeq = 0L
+    fun clearCheer(id: Long) { if (_cheer.value?.id == id) _cheer.value = null }
+    private fun cheer(message: String, streak: Int? = null) { _cheer.value = Cheer(++cheerSeq, message, streak) }
+
+    val savedCount: StateFlow<Long> = c.settings.observe(Streak.SAVED_KEY).map { Streak.savedFromStored(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    val streak: StateFlow<Streak> = c.settings.observe(Streak.KEY).map { Streak.fromStored(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Streak())
+
+    /**
+     * Poof (if [animate]) then delete and bump the streak. The wait lives here, not in the UI,
+     * so rotating or folding mid-poof can't cancel the delete.
+     */
+    fun useUp(stockId: Long, animate: Boolean) {
+        if (_poofingId.value == stockId) return
+        viewModelScope.launch {
+            if (animate) { _poofingId.value = stockId; delay(POOF_MS) }
+            val photo = entries.value.firstOrNull { it.stock.id == stockId }?.stock?.userPhotoPath
+            val s = kotlinx.coroutines.withContext(writer) {
+                c.stock.useUpWithStreak(stockId, today(), c.settings).also { if (it != null) deletePhotoIfUnused(photo) }
+            }
+            if (_poofingId.value == stockId) _poofingId.value = null
+            if (s != null) cheer("Yum! Saved from the bin.", s.days)
+        }
+    }
+
+    private val _saveResult = MutableStateFlow<SaveResult>(SaveResult.Idle)
+    /** Result of the last Add confirm; the Add flow reacts to it and resets it when it opens/closes. */
+    val saveResult: StateFlow<SaveResult> = _saveResult.asStateFlow()
+    fun resetSaveResult() { if (_saveResult.value != SaveResult.Saving) _saveResult.value = SaveResult.Idle }
+
+    /**
+     * Saves all reviewed lines in one transaction. Call from the Confirm tap only (never from an
+     * effect), so a rotation during the hop animation can't save twice. Returns false if invalid or busy.
+     * On success the "Added" cheer is held until [releaseCheer], so it stays up through the hop animation.
+     */
+    fun saveAll(lines: List<ItemForm>): Boolean {
+        val ok = lines.filter { it.name.isNotBlank() }
+        if (ok.isEmpty() || ok.any { !it.canSave || it.qty <= 0 } || _saving.value) return false
+        _saving.value = true
+        _saveResult.value = SaveResult.Saving
+        viewModelScope.launch(writer) {
+            try {
+                val r = c.stock.tryAddAll(
+                    ok.map {
+                        NewStock(it.name, it.categoryId!!, it.brand, it.variant, it.qty, it.useByDays, it.photoPath, it.barcode, it.imageUrl, it.aliasToLearn(), it.showOwnPhoto)
+                    },
+                    today(), c.products,
+                )
+                if (r is SaveResult.Saved) {
+                    _cheer.value = Cheer(
+                        ++cheerSeq,
+                        if (r.count == 1) "Added 1 item. Tap it to change the use-by." else "Added ${r.count} items. Tap one to change the use-by.",
+                        held = true,
+                    )
+                }
+                _saveResult.value = r
+            } finally {
+                _saving.value = false
+                if (_saveResult.value == SaveResult.Saving) _saveResult.value = SaveResult.Idle
+            }
+        }
+        return true
+    }
+
+    /** Lets a held cheer start its countdown (the Add flow has closed). */
+    fun releaseCheer() { _cheer.value?.let { if (it.held) _cheer.value = it.copy(held = false) } }
+
+    private val _backup = MutableStateFlow<BackupUi>(BackupUi.Idle)
+    val backup: StateFlow<BackupUi> = _backup.asStateFlow()
+    private fun backupBusy() = _backup.value is BackupUi.Busy
+
+    fun backupFileName() = "pantry-backup-${today()}.zip"
+
+    /** Builds the zip (in the writer, so it's a consistent snapshot) and writes it where the user chose. */
+    fun exportTo(sink: ByteSink) {
+        if (backupBusy()) return
+        _backup.value = BackupUi.Busy("Saving backup…")
+        viewModelScope.launch(writer) {
+            _backup.value = try {
+                sink.write(c.backup.exportZip(nowIso()))
+                BackupUi.Message("Backup saved. Keep it somewhere safe, like Google Drive.", error = false)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                BackupUi.Message("Couldn't save the backup. ${friendly(e)}", error = true)
+            }
+        }
+    }
+
+    /** Reads and checks the picked file; a good one opens the review screen. Never crashes on a bad file. */
+    fun importFrom(source: ByteSource) {
+        if (backupBusy()) return
+        _backup.value = BackupUi.Busy("Checking backup…")
+        viewModelScope.launch(writer) {
+            _backup.value = try {
+                when (val r = c.backup.parse(source.read())) {
+                    is ParseResult.Failed -> BackupUi.Message(r.message, error = true)
+                    is ParseResult.Ok -> BackupUi.Review(
+                        r.contents, c.backup.preview(r.contents, ImportMode.Merge),
+                        currentItems = c.stock.all().size, currentProducts = c.products.search("").size,
+                    )
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                BackupUi.Message(friendly(e), error = true)
+            }
+        }
+    }
+
+    fun confirmImport(mode: ImportMode) {
+        val review = _backup.value as? BackupUi.Review ?: return
+        _backup.value = BackupUi.Busy(if (mode == ImportMode.Replace) "Saving a safety copy, then replacing…" else "Adding…")
+        viewModelScope.launch(writer) {
+            _backup.value = try {
+                val (s, safety) = c.backup.import(review.contents, mode, nowIso())
+                val added = "${s.stockAdded} ${if (s.stockAdded == 1) "item" else "items"}"
+                BackupUi.Message(
+                    when (mode) {
+                        ImportMode.Merge -> "Added $added" + (if (s.stockSkipped > 0) " (${s.stockSkipped} already here)" else "") + "."
+                        ImportMode.Replace -> "Restored $added. Your old data was saved to $safety."
+                    },
+                    error = false,
+                )
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                BackupUi.Message(friendly(e), error = true)
+            }
+        }
+    }
+
+    fun dismissBackup() { if (!backupBusy()) _backup.value = BackupUi.Idle }
+
+    /** null until the stored value has been read, so the Pantry tab never flashes the wrong layout. */
+    val pantryView: StateFlow<PantryView?> = c.settings.observe(PantryView.key).map { PantryView.fromStored(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setPantryView(v: PantryView) = io { c.settings.put(PantryView.key, v.stored) }
+
+    /** null until read, so a fixed theme never flashes the Auto one on launch. */
+    val themeChoice: StateFlow<ThemeChoice?> = c.settings.observe(ThemeChoice.key).map { ThemeChoice.fromStored(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setTheme(choice: ThemeChoice) = io { c.settings.put(ThemeChoice.key, choice.stored) }
+
+    val fallingFx: StateFlow<Boolean?> = c.settings.observe(FallingFx.KEY).map { FallingFx.fromStored(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setFallingFx(on: Boolean) = io { c.settings.put(FallingFx.KEY, FallingFx.toStored(on)) }
+
+    /**
+     * New: find-or-create the product, add stock. Edit: re-point this stock line to the product
+     * matching the edited name/brand/variant, so other batches of the old product are untouched.
+     */
+    /** Returns false (and does nothing) if the form is invalid or a save is already running. */
+    fun save(f: ItemForm): Boolean {
+        if (!f.canSave || _saving.value) return false
+        _saving.value = true
+        val categoryId = f.categoryId!!
+        viewModelScope.launch(writer) {
+            var oldPhoto: String? = null
+            try {
+                c.db.transaction {
+                    val pid = c.products.findOrCreate(f.name, categoryId, f.brand, f.variant)
+                    val u = f.useBy // days, or a date only when days can't express it: never both
+                    if (f.stockId == null) {
+                        c.products.setBarcode(pid, f.barcode, strict = true)
+                        c.products.fillImage(pid, f.imageUrl)
+                        c.stock.add(pid, today(), qty = f.qty, useByDays = u.days, useByDate = u.date, userPhotoPath = f.photoPath, showOwnPhoto = f.showOwnPhoto)
+                    } else {
+                        val s = c.stock.byId(f.stockId) ?: return@transaction
+                        oldPhoto = s.userPhotoPath.takeIf { it != f.photoPath }
+                        c.stock.saveEdit(
+                            s.copy(productId = pid, qty = f.qty.coerceAtLeast(0.0), useByDays = u.days, useByDate = u.date, userPhotoPath = f.photoPath, showOwnPhoto = f.showOwnPhoto),
+                            oldPid = s.productId, barcode = f.barcode, products = c.products,
+                        )
+                    }
+                }
+                deletePhotoIfUnused(oldPhoto) // only after the change is committed
+            } catch (e: IllegalArgumentException) {
+                cheer("Couldn't save: ${e.message}") // repository check; nothing was changed
+            } finally {
+                _saving.value = false
+            }
+        }
+        return true
+    }
+
+    // ---------- Photos ----------
+
+    /** Call on the writer, after the database change has committed. */
+    private fun deletePhotoIfUnused(path: String?) {
+        if (path != null && !c.stock.photoInUse(path)) runCatching { c.photos.delete(path) }
+    }
+
+    init {
+        // Photo files no line uses (a retake, a cancelled form) are tidied on launch. Recent ones
+        // are kept: a form that hasn't been saved yet may still be using them.
+        io {
+            runCatching {
+                val used = c.stock.photoPaths()
+                val cutoff = Clock.System.now().toEpochMilliseconds() - UNUSED_PHOTO_AGE_MS
+                c.photos.all().filter { it.path !in used && it.modifiedMillis < cutoff }.forEach { c.photos.delete(it.path) }
+            }
+        }
+    }
+
+    // ---------- Barcode lookup ----------
+
+    private val _lookup = MutableStateFlow<LookupUi>(LookupUi.Idle)
+    val lookup: StateFlow<LookupUi> = _lookup.asStateFlow()
+    private var lookupJob: Job? = null
+    private var lookupSeq = 0L
+
+    /**
+     * A scanned barcode: your own product with that barcode first (no network), then Open Food
+     * Facts (cached, one request). Nothing is saved: the result becomes a review line or the manual form.
+     */
+    fun lookUp(raw: String) {
+        if (_lookup.value is LookupUi.Looking) return
+        val code = Barcodes.normalise(raw)
+        if (code == null) {
+            _lookup.value = LookupUi.Ready(++lookupSeq, ItemForm(), false, "That doesn't look like a product barcode. Type the details instead.", null)
+            return
+        }
+        _lookup.value = LookupUi.Looking(code)
+        lookupJob = viewModelScope.launch {
+            val mine = kotlinx.coroutines.withContext(writer) { runCatching { c.products.byBarcode(code) }.getOrNull() }
+            val ui = if (mine != null) {
+                LookupUi.Ready(
+                    ++lookupSeq,
+                    ItemForm(name = mine.name, brand = mine.brand, variant = mine.variant, categoryId = mine.categoryId, imageUrl = mine.officialImageUrl, barcode = code),
+                    found = true, message = null, categoryName = null,
+                )
+            } else when (val r = kotlinx.coroutines.withContext(Dispatchers.IO) { c.lookup.lookup(code) }) {
+                is LookupResult.Found -> with(r.product) {
+                    LookupUi.Ready(
+                        ++lookupSeq, ItemForm(name = name, brand = brand, variant = variant, imageUrl = imageUrl, barcode = code),
+                        found = true, message = null, categoryName = suggestCategory(name) ?: suggestCategory(categoryHint),
+                    )
+                }
+                is LookupResult.NotFound -> LookupUi.Ready(
+                    ++lookupSeq, ItemForm(barcode = code), false,
+                    "Not on Open Food Facts yet. Type the details; the barcode is kept.", null,
+                )
+                is LookupResult.Failed -> LookupUi.Ready(
+                    ++lookupSeq, ItemForm(barcode = code), false,
+                    if (r.offline) "Couldn't reach Open Food Facts (are you offline?). Type the details; the barcode is kept."
+                    else "Open Food Facts didn't answer properly. Type the details; the barcode is kept.",
+                    null,
+                )
+            }
+            if (_lookup.value == LookupUi.Looking(code)) _lookup.value = ui // dropped if cancelled meanwhile
+        }
+    }
+
+    /** The Add flow has used this result. */
+    fun consumeLookup(id: Long) { if ((_lookup.value as? LookupUi.Ready)?.id == id) _lookup.value = LookupUi.Idle }
+
+    /** Words on a photo, read on the device (off the main thread). Null when there are none. */
+    suspend fun readPhotoText(path: String): String? = kotlinx.coroutines.withContext(Dispatchers.Default) { c.textReader.read(path) }
+
+    // ---------- Receipts ----------
+
+    private val _receipt = MutableStateFlow<ReceiptUi>(ReceiptUi.Idle)
+    val receipt: StateFlow<ReceiptUi> = _receipt.asStateFlow()
+    private var receiptJob: Job? = null
+    private var receiptSeq = 0L
+
+    /**
+     * Reads the receipt photos on the device, top to bottom, merges them and suggests lines (your
+     * earlier corrections first). The photos are deleted once read. Nothing is saved.
+     */
+    fun readReceipt(paths: List<String>) {
+        if (paths.isEmpty() || _receipt.value is ReceiptUi.Reading) return
+        pendingReceiptPhotos -= paths.toSet() // deleted below once read (or if reading is cancelled)
+        _receipt.value = ReceiptUi.Reading(paths.size)
+        receiptJob = viewModelScope.launch {
+            try {
+                val texts = paths.map { p -> readPhotoText(p) }
+                val items = app.mypantry.fridge.domain.ReceiptText.merge(texts.map { t -> t?.let(app.mypantry.fridge.domain.ReceiptText::read).orEmpty() })
+                val forms = kotlinx.coroutines.withContext(writer) {
+                    receiptForms(items, { key -> c.products.productForAlias(key)?.let(c.products::byId) }, c.categories.all())
+                }
+                val message = when {
+                    texts.all { it == null } -> "Couldn't read any words. Try again flat, close up and in good light."
+                    forms.isEmpty() -> "Couldn't find any items, only totals or shop details. Try a closer photo of the item lines."
+                    else -> null
+                }
+                if (_receipt.value is ReceiptUi.Reading) _receipt.value = ReceiptUi.Ready(++receiptSeq, forms, message)
+            } finally {
+                discardPhotos(paths)
+            }
+        }
+    }
+
+    fun consumeReceipt(id: Long) { if ((_receipt.value as? ReceiptUi.Ready)?.id == id) _receipt.value = ReceiptUi.Idle }
+
+    /**
+     * Receipt photos taken or picked but not yet read. Leaving or cancelling the Add flow deletes
+     * them at once ([resetReceipt]); the 24-hour tidy-up is only for a killed app.
+     */
+    private val pendingReceiptPhotos = mutableSetOf<String>() // main thread only
+
+    fun receiptPhotoAdded(path: String) { pendingReceiptPhotos += path }
+
+    /** Cancels any reading and deletes every receipt photo still waiting. Called when the Add flow opens or closes. */
+    fun resetReceipt() {
+        receiptJob?.cancel(); receiptJob = null; _receipt.value = ReceiptUi.Idle
+        discardPhotos(pendingReceiptPhotos.toList())
+    }
+
+    /** Receipt photos the Add flow still lists (none once reading starts). */
+    fun pendingReceiptPhotos(): Set<String> = pendingReceiptPhotos.toSet()
+
+    /** Deletes photo files no item uses (receipt photos, cancelled captures). */
+    fun discardPhotos(paths: List<String>) {
+        if (paths.isEmpty()) return
+        pendingReceiptPhotos -= paths.toSet()
+        io { paths.forEach(::deletePhotoIfUnused) }
+    }
+
+    /** Cancel, or the Add flow opened/closed: a late answer is dropped. */
+    fun resetLookup() { lookupJob?.cancel(); lookupJob = null; _lookup.value = LookupUi.Idle }
+}
