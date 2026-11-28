@@ -23,6 +23,18 @@ dependencies {
     }
 }
 
+/**
+ * versionCode = number of commits on this branch, so every new commit installs over the last one
+ * (Android refuses a lower code, and an older app over newer data would otherwise crash).
+ * 1 when git isn't available (e.g. a source zip). Don't rewrite published history: the count must only grow.
+ */
+val commitCount: Int = runCatching {
+    providers.exec {
+        commandLine("git", "rev-list", "--count", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().toInt()
+}.getOrDefault(1).coerceAtLeast(1)
+
 android {
     namespace = "app.mypantry.fridge"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -31,8 +43,8 @@ android {
         applicationId = "app.mypantry.fridge"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = commitCount
+        versionName = "1.0 ($commitCount)"
     }
     packaging {
         resources {

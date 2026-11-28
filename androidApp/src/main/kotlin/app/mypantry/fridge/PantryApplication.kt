@@ -6,6 +6,8 @@ import app.mypantry.fridge.data.AppContainer
 import app.mypantry.fridge.data.MlKitTextReader
 import app.mypantry.fridge.data.backup.androidBackupPlatform
 import app.mypantry.fridge.data.db.AndroidDriverFactory
+import app.mypantry.fridge.data.db.DataVersion
+import app.mypantry.fridge.data.db.storedSchemaVersion
 import java.io.File
 
 class PantryApplication : Application() {
@@ -17,8 +19,16 @@ class PantryApplication : Application() {
         )
     }
 
+    /**
+     * The saved data's schema version when it's newer than this app understands (an older APK was
+     * installed over a newer one), else null. Then the database is never opened, so nothing changes.
+     */
+    val newerDataVersion: Long? by lazy {
+        storedSchemaVersion(this)?.takeIf { DataVersion.isNewer(it, DataVersion.supported) }
+    }
+
     override fun onCreate() {
         super.onCreate()
-        Thread { container.categories.seedIfEmpty() }.start()
+        if (newerDataVersion == null) Thread { container.categories.seedIfEmpty() }.start()
     }
 }

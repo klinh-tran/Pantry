@@ -1,0 +1,51 @@
+package app.mypantry.fridge.data
+
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.mypantry.fridge.data.db.DataVersion
+import app.mypantry.fridge.db.PantryDatabase
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The downgrade guard: data saved by a newer app is recognised without changing it. */
+class DataVersionTest {
+    private val dir = Files.createTempDirectory("pantry-version").toFile()
+    @AfterTest fun cleanUp() { dir.deleteRecursively() }
+
+    private fun header(file: File) = ByteArray(100).also { b -> file.inputStream().use { it.read(b) } }
+
+    @Test fun newerOnlyWhenStoredIsAhead() {
+        assertFalse(DataVersion.isNewer(null, 3)) // fresh install
+        assertFalse(DataVersion.isNewer(2, 3)) // older data: upgraded by migrations
+        assertFalse(DataVersion.isNewer(3, 3))
+        assertTrue(DataVersion.isNewer(4, 3))
+        assertEquals(PantryDatabase.Schema.version, DataVersion.supported)
+    }
+
+    @Test fun readsTheVersionFromARealDatabaseFile() {
+        val file = File(dir, "pantry.db")
+        JdbcSqliteDriver("jdbc:sqlite:${file.path}").use { d ->
+            PantryDatabase.Schema.create(d)
+            d.execute(null, "PRAGMA user_version = ${PantryDatabase.Schema.version}", 0)
+        }
+        assertEquals(PantryDatabase.Schema.version, DataVersion.fromHeader(header(file)))
+
+        // A newer app saved it: the check says so, and reading the header changed nothing.
+        JdbcSqliteDriver("jdbc:sqlite:${file.path}").use { it.execute(null, "PRAGMA user_version = 99", 0) }
+        val before = file.readBytes()
+        val stored = DataVersion.fromHeader(header(file))
+        assertEquals(99L, stored)
+        assertTrue(DataVersion.isNewer(stored, DataVersion.supported))
+        assertTrue(before.contentEquals(file.readBytes()))
+    }
+
+    @Test fun notADatabaseGivesNull() {
+        assertNull(DataVersion.fromHeader(ByteArray(100)))
+        assertNull(DataVersion.fromHeader("SQLite format 3\u0000".encodeToByteArray())) // too short
+    }
+}
