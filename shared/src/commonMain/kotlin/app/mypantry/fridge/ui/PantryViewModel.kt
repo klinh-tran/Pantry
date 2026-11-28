@@ -13,6 +13,7 @@ import app.mypantry.fridge.domain.Streak
 import app.mypantry.fridge.domain.UseByEdit
 import app.mypantry.fridge.data.backup.BackupContents
 import app.mypantry.fridge.data.backup.BackupException
+import app.mypantry.fridge.data.repo.UsedUp
 import app.mypantry.fridge.data.backup.PhotosTooBigException
 import app.mypantry.fridge.data.backup.ImportMode
 import app.mypantry.fridge.data.backup.ImportSummary
@@ -197,6 +198,12 @@ sealed interface ReceiptUi {
 /** Photos taken but never saved are removed after this long (a form may still be open meanwhile). */
 const val UNUSED_PHOTO_AGE_MS = 24L * 60 * 60 * 1000
 
+/** How long "Undo" is offered after "Use up". */
+const val UNDO_MS = 5_000L
+
+/** The undo snackbar. */
+data class UndoUi(val id: Long, val text: String)
+
 /** Backup screen state. The checked backup is kept here, so Confirm never re-reads the file. */
 sealed interface BackupUi {
     data object Idle : BackupUi
@@ -260,18 +267,64 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
 
     /**
      * Poof (if [animate]) then delete and bump the streak. The wait lives here, not in the UI,
-     * so rotating or folding mid-poof can't cancel the delete.
+     * so rotating or folding mid-poof can't cancel the delete. "Undo" is offered for [UNDO_MS];
+     * the photo file is deleted only once that has passed.
      */
     fun useUp(stockId: Long, animate: Boolean) {
         if (_poofingId.value == stockId) return
         viewModelScope.launch {
             if (animate) { _poofingId.value = stockId; delay(POOF_MS) }
-            val photo = entries.value.firstOrNull { it.stock.id == stockId }?.stock?.userPhotoPath
-            val s = kotlinx.coroutines.withContext(writer) {
-                c.stock.useUpWithStreak(stockId, today(), c.settings).also { if (it != null) deletePhotoIfUnused(photo) }
-            }
+            val name = entries.value.firstOrNull { it.stock.id == stockId }?.product?.name
+            val used = withContext(writer) { c.stock.useUpWithUndo(stockId, today(), c.settings) }
             if (_poofingId.value == stockId) _poofingId.value = null
-            if (s != null) cheer("Yum! Saved from the bin.", s.days)
+            if (used != null) {
+                offerUndo(used, name)
+                cheer("Yum! Saved from the bin.", used.streak.days)
+            }
+        }
+    }
+
+    // ---------- Undo ----------
+
+    /** The latest "Use up", undoable until its timer ends. Main thread only. */
+    private class PendingUndo(val ui: UndoUi, val used: UsedUp, var timer: Job? = null)
+    @kotlin.concurrent.Volatile private var pendingUndo: PendingUndo? = null
+    private var undoSeq = 0L
+    private val _undo = MutableStateFlow<UndoUi?>(null)
+    /** The snackbar ("Used up Milk. Undo"), or null. */
+    val undo: StateFlow<UndoUi?> = _undo.asStateFlow()
+
+    private fun offerUndo(used: UsedUp, name: String?) {
+        pendingUndo?.let { finishUndo(it) } // one at a time: the previous one can't be undone any more
+        val p = PendingUndo(UndoUi(++undoSeq, if (name.isNullOrBlank()) "Used up 1 item." else "Used up $name."), used)
+        pendingUndo = p
+        _undo.value = p.ui
+        p.timer = viewModelScope.launch { delay(UNDO_MS); finishUndo(p) }
+    }
+
+    /** The undo window is over: now the photo file can go (if no other line uses it). */
+    private fun finishUndo(p: PendingUndo) {
+        if (pendingUndo !== p) return
+        pendingUndo = null
+        p.timer?.cancel()
+        if (_undo.value?.id == p.ui.id) _undo.value = null
+        val photo = p.used.line.userPhotoPath
+        io { deletePhotoIfUnused(current(photo)) }
+    }
+
+    /** Puts the used-up item back with its quantity, photo, dates and brand/flavour, and the streak as it was. */
+    fun undoUseUp(id: Long) {
+        val p = pendingUndo?.takeIf { it.ui.id == id } ?: return
+        pendingUndo = null
+        p.timer?.cancel()
+        _undo.value = null
+        viewModelScope.launch(writer) {
+            try {
+                c.stock.undoUseUp(p.used, c.settings, photoPath = current(p.used.line.userPhotoPath))
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                deletePhotoIfUnused(current(p.used.line.userPhotoPath))
+                cheer("Couldn't put it back. Add it again with + Add.")
+            }
         }
     }
 
@@ -459,10 +512,14 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
 
     // ---------- Photos ----------
 
-    /** Call on the writer, after the database change has committed. */
+    /** Call on the writer, after the database change has committed. A photo that "Undo" may still need is kept. */
     private fun deletePhotoIfUnused(path: String?) {
-        if (path != null && !c.stock.photoInUse(path)) runCatching { c.photos.delete(path) }
+        if (path == null || path == undoPhoto) return
+        if (!c.stock.photoInUse(path)) runCatching { c.photos.delete(path) }
     }
+
+    /** The photo of the item that can still be undone (read on the writer, set on main: a stale read only keeps a file). */
+    private val undoPhoto: String? get() = pendingUndo?.used?.line?.userPhotoPath
 
     /**
      * Photos the shrink pass moved this session (original -> smaller copy). A form opened before the

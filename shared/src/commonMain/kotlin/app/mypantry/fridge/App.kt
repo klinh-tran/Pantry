@@ -60,6 +60,7 @@ import app.mypantry.fridge.ui.BackupSection
 import app.mypantry.fridge.ui.BackupUi
 import app.mypantry.fridge.ui.ImportReviewScreen
 import app.mypantry.fridge.ui.CheerBanner
+import app.mypantry.fridge.ui.UndoBar
 import app.mypantry.fridge.ui.LocalPoofingId
 import androidx.compose.runtime.CompositionLocalProvider
 
@@ -85,6 +86,7 @@ fun App(container: AppContainer) {
     val fallingFx by vm.fallingFx.collectAsStateWithLifecycle()
     val poofingId by vm.poofingId.collectAsStateWithLifecycle()
     val cheer by vm.cheer.collectAsStateWithLifecycle()
+    val undo by vm.undo.collectAsStateWithLifecycle()
     val streak by vm.streak.collectAsStateWithLifecycle()
     var adding by rememberSaveable { mutableStateOf(false) }
     val backup by vm.backup.collectAsStateWithLifecycle()
@@ -150,6 +152,7 @@ fun App(container: AppContainer) {
             floatingActionButton = {
                 if (!showSettings && tab != 2) ExtendedFloatingActionButton(onClick = { vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); adding = true }) { Text("+ Add") }
             },
+            snackbarHost = { undo?.let { u -> UndoBar(u, onUndo = { vm.undoUseUp(u.id) }) } },
         ) { padding ->
             Box(Modifier.padding(padding)) {
               CompositionLocalProvider(LocalPoofingId provides poofingId) {

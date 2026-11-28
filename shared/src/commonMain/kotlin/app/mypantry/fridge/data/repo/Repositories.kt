@@ -144,6 +144,9 @@ private fun requireStock(qty: Double, useByDays: Long?, unit: String? = null, no
 
 internal fun normaliseAlias(raw: String) = SafeText.line(raw).trim().lowercase().replace(Regex("\\s+"), " ")
 
+/** A used-up line and the streak and saved count before it, so "Undo" can put everything back. */
+data class UsedUp(val line: StockItem, val streakBefore: String?, val savedBefore: String?, val streak: Streak)
+
 class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContext = Dispatchers.IO) {
     private val q get() = db.stockItemQueries
 
@@ -187,6 +190,32 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         settings.put(Streak.KEY, next.stored)
         settings.put(Streak.SAVED_KEY, (Streak.savedFromStored(settings.get(Streak.SAVED_KEY)) + 1).toString())
         next
+    }
+
+    /**
+     * [useUpWithStreak], keeping what's needed to undo it: the whole line and the streak and saved
+     * count as they were. Null (nothing changed) if the item was already gone.
+     */
+    fun useUpWithUndo(id: Long, today: LocalDate, settings: SettingsRepo): UsedUp? = db.transactionWithResult {
+        val line = q.selectById(id).executeAsOneOrNull() ?: return@transactionWithResult null
+        val streakBefore = settings.get(Streak.KEY)
+        val savedBefore = settings.get(Streak.SAVED_KEY)
+        val next = useUpWithStreak(id, today, settings) ?: return@transactionWithResult null
+        UsedUp(line, streakBefore, savedBefore, next)
+    }
+
+    /**
+     * Undo: puts the line back exactly as it was (same id, quantity, unit, dates, note, photo and
+     * photo choice; its product, so brand and flavour, was never removed) and the streak and saved
+     * count as they were, in one transaction. [photoPath] replaces the photo path when the file was
+     * moved meanwhile. Throws if the product is gone.
+     */
+    fun undoUseUp(u: UsedUp, settings: SettingsRepo, photoPath: String? = u.line.userPhotoPath) = db.transaction {
+        val s = u.line
+        requireStock(s.qty, s.useByDays, s.unit, s.note)
+        q.insertWithId(s.id, s.productId, s.qty, s.unit, s.addedOn, s.useByDays, s.useByDate, photoPath, s.note, s.showOwnPhoto)
+        settings.restore(Streak.KEY, u.streakBefore)
+        settings.restore(Streak.SAVED_KEY, u.savedBefore)
     }
 
     /** Adds every reviewed line in one transaction: one bad line and nothing is saved. Returns new stock ids. */
@@ -281,4 +310,7 @@ class SettingsRepo(private val db: PantryDatabase, private val ctx: CoroutineCon
         q.put(key, value)
     }
     fun observe(key: String): Flow<String?> = q.get(key).asFlow().mapToOneOrNull(ctx)
+    fun remove(key: String) = q.delete(key)
+    /** Puts back a value read earlier with [get] (null = there was none). */
+    fun restore(key: String, value: String?) = if (value == null) remove(key) else put(key, value)
 }

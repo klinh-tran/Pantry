@@ -1,0 +1,30 @@
+package app.mypantry.fridge.ui
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+/** "Used up Milk. Undo", shown for a few seconds after "Use up" (the view model times it). */
+@Composable
+fun UndoBar(undo: UndoUi, onUndo: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Snackbar(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(18.dp),
+        containerColor = cs.inverseSurface,
+        contentColor = cs.inverseOnSurface,
+        action = {
+            TextButton(onClick = onUndo) { Text("Undo", fontWeight = FontWeight.ExtraBold, color = cs.primaryContainer) }
+        },
+    ) { Text(undo.text, fontWeight = FontWeight.SemiBold) }
+}

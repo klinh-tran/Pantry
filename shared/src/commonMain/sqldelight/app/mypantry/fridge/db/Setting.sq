@@ -15,5 +15,8 @@ SELECT * FROM Setting ORDER BY key;
 insertOrIgnore:
 INSERT OR IGNORE INTO Setting(key, value) VALUES (?, ?);
 
+delete:
+DELETE FROM Setting WHERE key = ?;
+
 deleteAll:
 DELETE FROM Setting;

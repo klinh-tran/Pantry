@@ -21,6 +21,10 @@ insert:
 INSERT INTO StockItem(productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
+insertWithId:
+INSERT INTO StockItem(id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
 update:
 UPDATE StockItem SET productId = ?, qty = ?, unit = ?, useByDays = ?, useByDate = ?, userPhotoPath = ?, note = ?, showOwnPhoto = ?
 WHERE id = ?;
