@@ -431,6 +431,17 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    /** "Reset room" (after the user confirmed): suggested homes for all, remembered homes forgotten, one Undo. */
+    fun resetRoom() {
+        viewModelScope.launch {
+            val r = withContext(writer) { runCatching { c.stock.resetRoom() }.also { if (it.getOrNull() != null) noteChanges() } }
+            r.onSuccess { done ->
+                if (done == null) offer("Everything is already in its suggested place.", UndoAction.None)
+                else offer("Room reset.", UndoAction.Places(done.snapshot))
+            }.onFailure { cheer("Couldn't reset the room. Nothing was changed.") }
+        }
+    }
+
     /** Whether the "Your kitchen" card has been dismissed; null while loading (then it isn't shown). */
     val roomCoachSeen: StateFlow<Boolean?> = c.settings.observe(ROOM_COACH_KEY).map { it == "1" }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

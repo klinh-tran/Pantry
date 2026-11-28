@@ -26,6 +26,12 @@ SELECT * FROM Product WHERE id = ?;
 setHome:
 UPDATE Product SET home = :home WHERE id = :id;
 
+withHome:
+SELECT id, home FROM Product WHERE home IS NOT NULL;
+
+clearHomes:
+UPDATE Product SET home = NULL WHERE home IS NOT NULL;
+
 selectByBarcode:
 SELECT * FROM Product WHERE barcode = ?;
 

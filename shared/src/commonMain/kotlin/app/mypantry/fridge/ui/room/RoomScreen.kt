@@ -77,6 +77,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
+import app.mypantry.fridge.domain.packRows
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -168,9 +175,6 @@ private val doors = listOf(
 /** Zones with doors; the counter and bag are open. Like the demo, the fridge starts open. */
 private val doorZones = listOf(Zone.Cupboard, Zone.Fridge, Zone.Freezer, Zone.UnderCounter)
 
-/** The real-size button bar ("Put away", "+ Add"), placed just under the shopping bag. */
-private const val BAR_DP = 56f
-
 /** Long press before a tile lifts without moving (ms). */
 private const val HOLD_MS = 300L
 
@@ -208,9 +212,10 @@ fun RoomScreen(
     entries: List<PantryEntry>, today: LocalDate, fullScreen: Boolean,
     onToggleFullScreen: () -> Unit, onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit, onAdd: () -> Unit,
     onMove: (PantryEntry, Zone, Float?, Float?) -> Unit, onPutAway: () -> Unit,
-    coachSeen: Boolean?, onCoachDone: () -> Unit,
+    coachSeen: Boolean?, onCoachDone: () -> Unit, onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
     val layout = remember(entries, today) { roomLayout(entries, today) }
     var open by rememberSaveable { mutableStateOf(listOf(Zone.Fridge.stored)) }
     var sheetZone by rememberSaveable { mutableStateOf<String?>(null) }
@@ -234,28 +239,58 @@ fun RoomScreen(
                 modifier = Modifier.padding(start = 20.dp, bottom = 4.dp),
             )
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val scale = RoomGeometry.fitScaleWithBar(maxWidth.value, maxHeight.value, BAR_DP)
-            Box(Modifier.align(Alignment.TopCenter).size((RoomGeometry.WIDTH * scale).dp, (RoomGeometry.HEIGHT * scale).dp).clipToBounds()) {
-                ScaledRoom(scale) {
-                    Room(
-                        layout, isOpen = { it.stored in open },
-                        onToggle = { z -> open = if (z.stored in open) open - z.stored else open + z.stored },
-                        animate = !reduced, drag = drag, hover = hover, scale = scale,
-                        onEdit = onEdit, onMore = { sheetZone = it.stored }, onMove = onMove,
-                        onPinch = { enter -> if (enter != fullScreen) onToggleFullScreen() },
-                    )
+        // The bar is measured first (it may wrap to two rows with large text), then the room is
+        // scaled to leave the bar's height under the bag: the bar never covers the bag.
+        SubcomposeLayout(Modifier.fillMaxWidth().weight(1f)) { c ->
+            val w = c.maxWidth
+            val h = c.maxHeight
+            val gap = 4.dp.roundToPx()
+            val bar = subcompose("bar") {
+                RoomBar(
+                    onPutAway = { open = doorZones.map { it.stored }; onPutAway() }, onAdd = onAdd,
+                    onReset = { confirmReset = true },
+                )
+            }.map { it.measure(Constraints(maxWidth = w)) }
+            val barH = bar.maxOfOrNull { it.height } ?: 0
+            val scale = RoomGeometry.fitScaleWithBar(w.toDp().value, h.toDp().value, (barH + 2 * gap).toDp().value)
+            val roomW = (RoomGeometry.WIDTH * scale).dp.roundToPx()
+            val roomH = (RoomGeometry.HEIGHT * scale).dp.roundToPx()
+            val room = subcompose("room") {
+                Box(Modifier.clipToBounds()) {
+                    ScaledRoom(scale) {
+                        Room(
+                            layout, isOpen = { it.stored in open },
+                            onToggle = { z -> open = if (z.stored in open) open - z.stored else open + z.stored },
+                            animate = !reduced, drag = drag, hover = hover, scale = scale,
+                            onEdit = onEdit, onMore = { sheetZone = it.stored }, onMove = onMove,
+                            onPinch = { enter -> if (enter != fullScreen) onToggleFullScreen() },
+                        )
+                    }
+                    // Controls at real size on top of the room: always 48 dp, whatever the room's scale.
+                    FullScreenButton(fullScreen, onToggleFullScreen, Modifier.align(Alignment.TopEnd).padding(4.dp))
                 }
-                // Controls at real size on top of the room: always 48 dp, whatever the room's scale.
-                FullScreenButton(fullScreen, onToggleFullScreen, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            }.map { it.measure(Constraints.fixed(roomW, roomH)) }
+            val coach = if (coachSeen == false) subcompose("coach") { CoachCard(onCoachDone, Modifier.fillMaxSize()) }
+                .map { it.measure(Constraints.fixed(w, h)) } else emptyList()
+            layout(w, h) {
+                room.forEach { it.place((w - roomW) / 2, 0) }
+                val barTop = (RoomGeometry.BAG_BOTTOM * scale).dp.roundToPx() + gap
+                bar.forEach { it.place((w - it.width) / 2, barTop) }
+                coach.forEach { it.place(0, 0) }
             }
-            // Under the bag's bottom edge (the scale leaves room for it), so it never covers the bag.
-            RoomBar(
-                onPutAway = { open = doorZones.map { it.stored }; onPutAway() }, onAdd = onAdd,
-                modifier = Modifier.align(Alignment.TopCenter).offset(y = (RoomGeometry.BAG_BOTTOM * scale).dp + 4.dp),
-            )
-            if (coachSeen == false) CoachCard(onCoachDone, Modifier.matchParentSize())
         }
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Reset the room?") },
+            text = { Text("Everything goes back to its suggested place and your remembered places are forgotten. You can undo this.") },
+            confirmButton = {
+                TextButton(onClick = { confirmReset = false; open = listOf(Zone.Fridge.stored); onReset() }) { Text("Reset room") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+        )
     }
 
     Zone.fromStored(sheetZone)?.let { zone ->
@@ -700,12 +735,52 @@ private fun FullScreenButton(fullScreen: Boolean, onClick: () -> Unit, modifier:
     ) { Image(rememberVectorPainter(if (fullScreen) shrinkIcon else expandIcon), contentDescription = null, modifier = Modifier.size(22.dp)) }
 }
 
-/** "Put away" and "+ Add" at real size (the list's floating button is hidden in room mode). */
+/**
+ * "Put away", "+ Add" and the more-options button (Reset room) at real size, under the bag (the
+ * list's floating button is hidden in room mode). Wraps onto another row when they don't fit ([packRows]).
+ */
 @Composable
-private fun RoomBar(onPutAway: () -> Unit, onAdd: () -> Unit, modifier: Modifier) {
-    Row(modifier.height(48.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Pill("Put away", dark = false, onPutAway)
-        Pill("+ Add", dark = true, onAdd)
+private fun RoomBar(onPutAway: () -> Unit, onAdd: () -> Unit, onReset: () -> Unit, modifier: Modifier = Modifier) {
+    Layout(
+        content = {
+            Pill("Put away", dark = false, onPutAway)
+            Pill("+ Add", dark = true, onAdd)
+            MoreMenu(onReset)
+        },
+        modifier = modifier,
+    ) { ms, c ->
+        val gap = 12.dp.roundToPx()
+        val rowGap = 8.dp.roundToPx()
+        val ps = ms.map { it.measure(Constraints(maxWidth = c.maxWidth)) }
+        val rows = packRows(ps.map { it.width }, c.maxWidth, gap)
+        val rowW = rows.map { r -> r.sumOf { ps[it].width } + gap * (r.size - 1) }
+        val rowH = rows.map { r -> r.maxOf { ps[it].height } }
+        val width = rowW.maxOrNull() ?: 0
+        layout(width, rowH.sum() + rowGap * (rows.size - 1).coerceAtLeast(0)) {
+            var y = 0
+            rows.forEachIndexed { k, r ->
+                var x = (width - rowW[k]) / 2
+                r.forEach { i -> ps[i].place(x, y + (rowH[k] - ps[i].height) / 2); x += ps[i].width + gap }
+                y += rowH[k] + rowGap
+            }
+        }
+    }
+}
+
+/** The more-options button: a menu with "Reset room" (which asks first). */
+@Composable
+private fun MoreMenu(onReset: () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).background(Color.White).border(2.dp, Kitchen.Ink, CircleShape)
+                .clickable(onClickLabel = "Open menu", role = Role.Button) { open = true }
+                .semantics { contentDescription = "More options" },
+            contentAlignment = Alignment.Center,
+        ) { Text("\u22EF", color = Kitchen.Ink, fontWeight = FontWeight.ExtraBold, fontSize = iconTextSize(22.dp), modifier = Modifier.clearAndSetSemantics {}) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Reset room") }, onClick = { open = false; onReset() }, modifier = Modifier.heightIn(min = 48.dp))
+        }
     }
 }
 

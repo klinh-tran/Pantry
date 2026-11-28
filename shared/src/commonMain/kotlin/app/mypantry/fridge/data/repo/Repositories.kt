@@ -254,6 +254,23 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         PutAwayResult(PlacesSnapshot(before, emptyList()), plan.moved)
     }
 
+    /**
+     * "Reset room": forgets every remembered home and sends every item to its suggested home
+     * (never the bag), joining the end of that zone. Null when nothing would change (no remembered
+     * homes and everything already there). One transaction; the snapshot undoes all of it.
+     */
+    fun resetRoom(): PutAwayResult? = db.transactionWithResult {
+        val rows = q.allPlaces().executeAsList()
+        val homes = db.productQueries.withHome().executeAsList()
+        val plan = planPutAway(rows.map { PutAwayLine(it.id, Zone.fromStored(it.location), it.shelfOrder, homeFor(null, it.categoryName, it.name, it.variant)) })
+        if (plan.moved == 0 && homes.isEmpty()) return@transactionWithResult null
+        val byId = rows.associateBy { it.id }
+        val before = plan.places.keys.mapNotNull { k -> byId[k]?.let { LinePlace(it.id, it.location, it.shelfOrder) } }
+        plan.places.forEach { (k, p) -> q.place(p.first.stored, p.second, k) }
+        db.productQueries.clearHomes()
+        PutAwayResult(PlacesSnapshot(before, homes.map { HomeWas(it.id, it.home) }), plan.moved)
+    }
+
     /** Undo for a move or "Put away": every line back where it was, and the remembered home as it was. Gone lines are skipped. */
     fun restorePlaces(s: PlacesSnapshot, products: ProductRepo) = db.transaction {
         s.lines.forEach { l -> if (q.selectById(l.id).executeAsOneOrNull() != null) q.place(l.location, clampShelfOrder(l.order), l.id) }

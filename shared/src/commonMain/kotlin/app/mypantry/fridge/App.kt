@@ -201,7 +201,7 @@ fun App(container: AppContainer) {
                             entries, today, fullScreen = roomFull, onToggleFullScreen = { roomFull = !roomFull },
                             onEdit = onEdit, onDelta = onDelta, onAdd = startAdding,
                             onMove = { e, z, x, y -> vm.moveItem(e.stock.id, z, x, y) }, onPutAway = vm::putAway,
-                            coachSeen = coachSeen, onCoachDone = vm::dismissRoomCoach,
+                            coachSeen = coachSeen, onCoachDone = vm::dismissRoomCoach, onReset = vm::resetRoom,
                         )
                     }
                     tab == 0 -> PantryScreen(

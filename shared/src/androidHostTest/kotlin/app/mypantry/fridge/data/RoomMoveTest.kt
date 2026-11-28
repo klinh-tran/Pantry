@@ -131,4 +131,46 @@ class RoomMoveTest {
         stock.restorePlaces(r.snapshot, products) // no crash, nothing comes back
         assertNull(stock.byId(milk))
     }
+
+    // ---------- Reset room ----------
+
+    @Test fun resetSendsEverythingToItsSuggestedPlaceAndForgetsHomes() {
+        val milk = item("Milk", CategoryNames.DAIRY, Zone.Fridge, 0)
+        val butter = item("Butter", CategoryNames.DAIRY, Zone.Fridge, 1)
+        val bananas = item("Bananas", CategoryNames.FRUIT_VEG, Zone.Bag)
+        stock.moveToSpot(butter, Zone.Counter, products) // remembered: counter
+        stock.moveToSpot(milk, Zone.Freezer, products) // remembered: freezer
+        val before = listOf(milk, butter, bananas).map(::place)
+        val homesBefore = listOf(milk, butter, bananas).map(::home)
+
+        val r = stock.resetRoom()!!
+        assertEquals(3, r.moved)
+        assertEquals("fridge", place(milk).first)
+        assertEquals("fridge", place(butter).first) // suggested, not the remembered counter
+        assertEquals("counter", place(bananas).first) // out of the bag
+        assertEquals(listOf(null, null, null), listOf(milk, butter, bananas).map(::home))
+        assertTrue(listOf(milk, butter, bananas).none { place(it).first == "bag" })
+
+        stock.restorePlaces(r.snapshot, products)
+        assertEquals(before, listOf(milk, butter, bananas).map(::place))
+        assertEquals(homesBefore, listOf(milk, butter, bananas).map(::home))
+    }
+
+    @Test fun resetWithNothingToChange() {
+        item("Milk", CategoryNames.DAIRY, Zone.Fridge, 0)
+        item("Bananas", CategoryNames.FRUIT_VEG, Zone.Counter, 0)
+        assertNull(stock.resetRoom())
+    }
+
+    @Test fun resetOnlyForgettingHomesStillCounts() {
+        val milk = item("Milk", CategoryNames.DAIRY, Zone.Fridge, 0)
+        products.setHome(stock.byId(milk)!!.productId, Zone.Fridge) // already in place, but remembered
+        val r = stock.resetRoom()!!
+        assertEquals(0, r.moved)
+        assertNull(home(milk))
+        stock.restorePlaces(r.snapshot, products)
+        assertEquals("fridge", home(milk))
+        stock.resetRoom()
+        assertNull(stock.resetRoom()) // already reset: nothing left to change
+    }
 }

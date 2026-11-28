@@ -256,4 +256,27 @@ class RoomLayoutTest {
         val slots = layout.tiles.map { it.slot }
         assertEquals(slots.size, slots.toSet().size) // no two tiles in one slot
     }
+
+    @Test fun barPacksIntoRowsThatFit() {
+        // Put away, + Add, more options (dp at normal text): one row on a Flip 5 cover screen.
+        assertEquals(listOf(listOf(0, 1, 2)), packRows(listOf(110, 84, 48), 306, 12))
+        // Large text: wraps, in order, every row within the width.
+        val big = listOf(190, 140, 48)
+        val rows = packRows(big, 306, 12)
+        assertEquals(listOf(listOf(0), listOf(1, 2)), rows)
+        rows.forEach { r -> assertTrue(r.sumOf { big[it] } + 12 * (r.size - 1) <= 306) }
+        // Wider than the screen: a row of its own (it is measured at most that wide).
+        assertEquals(listOf(listOf(0), listOf(1)), packRows(listOf(400, 48), 306, 12))
+        assertEquals(emptyList(), packRows(emptyList(), 306, 12))
+    }
+
+    @Test fun aTallerBarShrinksTheRoomButNeverCoversTheBag() {
+        listOf(56f, 112f, 170f).forEach { bar ->
+            listOf(306f to 318f, 412f to 700f).forEach { (w, h) ->
+                val s = RoomGeometry.fitScaleWithBar(w, h, bar)
+                assertTrue(RoomGeometry.BAG_BOTTOM * s + bar <= h + 1e-3f, "bar $bar at $w x $h")
+            }
+        }
+        assertTrue(RoomGeometry.fitScaleWithBar(306f, 318f, 112f) < RoomGeometry.fitScaleWithBar(306f, 318f, 56f))
+    }
 }

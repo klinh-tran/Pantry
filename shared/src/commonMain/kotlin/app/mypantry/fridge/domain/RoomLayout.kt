@@ -65,6 +65,22 @@ object RoomGeometry {
 /** Setting: the room's first-run "Your kitchen" card was dismissed ("1"). Device-only (never in a backup). */
 const val ROOM_COACH_KEY = "roomCoachSeen"
 
+/**
+ * Packs items [widths] wide into rows at most [max] wide with [gap] between them, in order (the
+ * room's button bar: one row normally, more with large text or a narrow screen). An item wider
+ * than [max] gets a row of its own. Indices per row.
+ */
+fun packRows(widths: List<Int>, max: Int, gap: Int): List<List<Int>> {
+    val rows = mutableListOf<MutableList<Int>>()
+    var used = 0
+    widths.forEachIndexed { i, w ->
+        val row = rows.lastOrNull()
+        if (row != null && used + gap + w <= max) { row += i; used += gap + w }
+        else { rows += mutableListOf(i); used = w }
+    }
+    return rows
+}
+
 /** One item tile on a shelf (one per batch: a StockItem). */
 data class RoomTile(val entry: PantryEntry, val zone: Zone, val slot: RoomGeometry.Rect, val soon: Boolean)
 
