@@ -45,7 +45,10 @@ import app.mypantry.fridge.data.backup.ImportMode
 
 /** Settings → Backup: export, import and the latest result. */
 @Composable
-fun BackupSection(state: BackupUi, available: Boolean, onExport: () -> Unit, onImport: () -> Unit, onDismiss: () -> Unit) {
+fun BackupSection(
+    state: BackupUi, available: Boolean, onExport: () -> Unit, onImport: () -> Unit, onDismiss: () -> Unit,
+    onExportWithoutPhotos: () -> Unit = {},
+) {
     val cs = MaterialTheme.colorScheme
     val busy = state is BackupUi.Busy
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -61,6 +64,7 @@ fun BackupSection(state: BackupUi, available: Boolean, onExport: () -> Unit, onI
         val (text, error) = when (state) {
             is BackupUi.Busy -> state.text to false
             is BackupUi.Message -> state.text to state.error
+            is BackupUi.PhotosTooBig -> state.text to true
             else -> null to false
         }
         if (text != null) {
@@ -70,7 +74,15 @@ fun BackupSection(state: BackupUi, available: Boolean, onExport: () -> Unit, onI
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             ) {
-                Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (state is BackupUi.PhotosTooBig) {
+                    Column(Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)) {
+                        Text("⚠️ $text", fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = onDismiss) { Text("Cancel") }
+                            TextButton(onClick = onExportWithoutPhotos) { Text("Export without photos", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                } else Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text((if (error) "⚠️ " else "") + text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
                     if (!busy) TextButton(onClick = onDismiss) { Text("OK") }
                 }
@@ -105,6 +117,13 @@ fun ImportReviewScreen(review: BackupUi.Review, onConfirm: (ImportMode) -> Unit,
                         Count("Products", f.products.size)
                         Count("Categories", f.categories.size)
                         Count("Photos", review.contents.photos.size)
+                        if (review.contents.photosLeftOut > 0) {
+                            Text(
+                                "${review.contents.photosLeftOut} more photos are too many to restore at once and will be left out. " +
+                                    "Those items show their product picture or emoji instead.",
+                                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                            )
+                        }
                         Count("Receipt corrections", f.aliases.size)
                         Count("Settings (theme, streak…)", f.settings.size)
                     }

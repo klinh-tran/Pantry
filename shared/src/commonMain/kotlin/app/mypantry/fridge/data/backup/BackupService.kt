@@ -17,8 +17,11 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlin.coroutines.cancellation.CancellationException
 
-/** A checked backup, ready to import: data.json plus its photo bytes (by entry name). */
-class BackupContents(val file: BackupFile, val photos: Map<String, ByteArray>)
+/**
+ * A checked backup, ready to import: data.json plus its photo bytes (by entry name).
+ * [photosLeftOut]: photos that didn't fit in one import (the data is all there).
+ */
+class BackupContents(val file: BackupFile, val photos: Map<String, ByteArray>, val photosLeftOut: Int = 0)
 
 sealed interface ParseResult {
     data class Ok(val contents: BackupContents) : ParseResult
@@ -56,24 +59,23 @@ class BackupService(
 
     // ---------- Export ----------
 
-    /** Snapshot of every table (read in one transaction so it's consistent) plus photo files. */
-    fun snapshot(exportedOn: String): BackupContents = db.transactionWithResult {
-        // Add up photo sizes from the files first, so a too-big backup is refused before anything is read.
-        val photoBytes = db.stockItemQueries.photoPaths().executeAsList().filterNotNull().sumOf { platform.photos.size(it) ?: 0L }
-        if (photoBytes > BackupLimits.MAX_PHOTO_BYTES) {
-            throw BackupException(
-                "Your item photos add up to ${photoBytes / (1024 * 1024)} MB, more than one backup can hold " +
-                    "(${BackupLimits.MAX_PHOTO_BYTES / (1024 * 1024)} MB). Remove some photos and try again. Nothing was changed.",
-            )
+    /** data.json for an export, plus which photo file goes in which zip entry (photos not read yet). */
+    private class ExportPlan(val file: BackupFile, val photos: List<Pair<String, String>>)
+
+    /**
+     * Every table, read in one transaction so it's consistent. With [withPhotos] and [limit], photo
+     * sizes are added up from the files first, so a too-big export is refused before any is read.
+     */
+    private fun plan(exportedOn: String, withPhotos: Boolean, limit: Boolean): ExportPlan = db.transactionWithResult {
+        if (withPhotos && limit) {
+            val photoBytes = db.stockItemQueries.photoPaths().executeAsList().filterNotNull().sumOf { platform.photos.size(it) ?: 0L }
+            if (photoBytes > BackupLimits.MAX_PHOTO_BYTES) throw PhotosTooBigException((photoBytes + 1024 * 1024 - 1) / (1024 * 1024))
         }
-        val photos = mutableMapOf<String, ByteArray>()
+        val photos = mutableListOf<Pair<String, String>>()
         val stockRows = db.stockItemQueries.selectAll().executeAsList().sortedBy { it.id }.map { s ->
-            val entry = s.userPhotoPath?.let { path ->
-                // Metadata (EXIF location, phone model, time) never leaves the phone; unreadable photos are left out.
-                platform.photos.read(path)?.let(PhotoMetadata::clean)?.let { bytes ->
-                    val ext = path.substringAfterLast('.', "jpg").lowercase().takeIf { it in setOf("jpg", "jpeg", "png", "webp") } ?: "jpg"
-                    "${PHOTO_DIR}item-${s.id}.$ext".also { photos[it] = bytes }
-                }
+            val entry = s.userPhotoPath?.takeIf { withPhotos && platform.photos.size(it) != null }?.let { path ->
+                val ext = path.substringAfterLast('.', "jpg").lowercase().takeIf { it in setOf("jpg", "jpeg", "png", "webp") } ?: "jpg"
+                "${PHOTO_DIR}item-${s.id}.$ext".also { photos += it to path }
             }
             StockRow(s.id, s.productId, s.qty, s.unit, s.addedOn.toString(), s.useByDays, s.useByDate?.toString(), entry, s.note, s.showOwnPhoto)
         }
@@ -87,19 +89,45 @@ class BackupService(
             // Per-phone bookkeeping (has this phone's photo shrink run?) isn't carried to another phone.
             settings = db.settingQueries.selectAll().executeAsList().filter { it.key !in DEVICE_ONLY_SETTINGS }.map { SettingRow(it.key, it.value_) },
         )
-        BackupContents(file, photos)
+        ExportPlan(file, photos)
     }
 
-    fun toZip(contents: BackupContents): ByteArray =
-        platform.zip.write(mapOf(DATA_ENTRY to json.encodeToString(BackupFile.serializer(), contents.file).encodeToByteArray()) + contents.photos)
+    /** Streams the zip: data.json first, then each photo, read (and cleaned) one at a time. */
+    private fun write(out: ByteOutput, plan: ExportPlan) {
+        val data = DATA_ENTRY to { json.encodeToString(BackupFile.serializer(), plan.file).encodeToByteArray() }
+        // Metadata (EXIF location, phone model, time) never leaves the phone; unreadable photos are left out.
+        val photos = plan.photos.asSequence().map { (entry, path) -> entry to { platform.photos.read(path)?.let(PhotoMetadata::clean) } }
+        platform.zip.writeTo(out, sequenceOf<Pair<String, () -> ByteArray?>>(data) + photos)
+    }
 
-    fun exportZip(exportedOn: String): ByteArray = toZip(snapshot(exportedOn))
+    /**
+     * Saves a backup to the file [open] gives (opened only once the size check has passed).
+     * With photos, throws [PhotosTooBigException] before anything is written when they are more than
+     * one backup can restore; [withPhotos] = false leaves every photo out.
+     */
+    fun export(open: () -> ByteOutput, exportedOn: String, withPhotos: Boolean = true) {
+        val plan = plan(exportedOn, withPhotos, limit = true)
+        open().use { write(it, plan) }
+    }
+
+    fun exportZip(exportedOn: String, withPhotos: Boolean = true): ByteArray =
+        ByteArrayOutput().also { out -> export({ out }, exportedOn, withPhotos) }.toByteArray()
+
+    /** Everything in memory (for tests and checks). */
+    fun snapshot(exportedOn: String): BackupContents {
+        val plan = plan(exportedOn, withPhotos = true, limit = true)
+        val photos = plan.photos.mapNotNull { (entry, path) -> platform.photos.read(path)?.let(PhotoMetadata::clean)?.let { entry to it } }.toMap()
+        return BackupContents(plan.file, photos)
+    }
 
     // ---------- Read and check ----------
 
     /** Never throws (except cancellation): any problem becomes a friendly [ParseResult.Failed]. */
-    fun parse(bytes: ByteArray): ParseResult = try {
-        ParseResult.Ok(parseOrThrow(bytes))
+    fun parse(bytes: ByteArray): ParseResult = parse(ByteArrayInput(bytes))
+
+    /** Reads the file as it streams in (closing it). Never throws, like the other [parse]. */
+    fun parse(input: ByteInput): ParseResult = try {
+        ParseResult.Ok(input.use { parseOrThrow(it) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: BackupException) {
@@ -108,9 +136,9 @@ class BackupService(
         ParseResult.Failed(DAMAGED)
     }
 
-    private fun parseOrThrow(bytes: ByteArray): BackupContents {
-        if (bytes.size > BackupLimits.MAX_FILE_BYTES) throw BackupException("That file is too big to be a Pantry backup.")
-        val entries = platform.zip.read(bytes)
+    private fun parseOrThrow(input: ByteInput): BackupContents {
+        val zip = platform.zip.read(input)
+        val entries = zip.entries
         val data = entries[DATA_ENTRY] ?: throw BackupException(NOT_OURS)
         val root = try {
             json.parseToJsonElement(data.decodeToString()).jsonObject
@@ -133,7 +161,7 @@ class BackupService(
         // Photos that are referenced and present; a missing photo just falls back to the emoji.
         val photos = file.stock.mapNotNull { it.photo }.distinct()
             .mapNotNull { name -> entries[name]?.let { name to it } }.toMap()
-        return BackupContents(file, photos)
+        return BackupContents(file, photos, photosLeftOut = zip.photosLeftOut)
     }
 
     // ---------- Import ----------
@@ -154,9 +182,10 @@ class BackupService(
         var safetyAt: String? = null
         var oldPhotos = emptyList<String>()
         if (mode == ImportMode.Replace) {
-            val current = snapshot(now)
+            // Every photo goes in, however many: the copy is streamed, so its size never blocks "Replace all".
+            val current = plan(now, withPhotos = true, limit = false)
             safetyAt = try {
-                platform.safety.save(toZip(current), "pantry-safety-${now.take(19).replace(':', '-')}.zip")
+                platform.safety.save("pantry-safety-${now.take(19).replace(':', '-')}.zip") { out -> write(out, current) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

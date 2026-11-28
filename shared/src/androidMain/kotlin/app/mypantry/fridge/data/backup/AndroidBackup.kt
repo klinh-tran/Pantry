@@ -5,10 +5,10 @@ import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
 import app.mypantry.fridge.data.PhotoMetadata
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
@@ -16,33 +16,64 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 private const val TOO_BIG = "That backup is too big for this phone to open."
+private const val TOO_BIG_TO_OPEN = "This backup is too big to open."
+
+/** A picked or saved file as the backup code sees it (closing it closes the stream). */
+fun InputStream.asByteInput(): ByteInput = object : ByteInput {
+    override fun read(buffer: ByteArray): Int = this@asByteInput.read(buffer)
+    override fun close() = this@asByteInput.close()
+}
+
+fun OutputStream.asByteOutput(): ByteOutput = object : ByteOutput {
+    override fun write(bytes: ByteArray, offset: Int, length: Int) = this@asByteOutput.write(bytes, offset, length)
+    override fun close() = this@asByteOutput.close()
+}
+
+private fun ByteInput.asInputStream(): InputStream = object : InputStream() {
+    private val one = ByteArray(1)
+    override fun read(): Int = if (this@asInputStream.read(one) <= 0) -1 else one[0].toInt() and 0xFF
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (len == 0) return 0
+        val buf = if (off == 0 && len == b.size) b else ByteArray(len)
+        val n = this@asInputStream.read(buf)
+        if (n > 0 && buf !== b) buf.copyInto(b, off, 0, n)
+        return n
+    }
+    override fun close() = this@asInputStream.close()
+}
+
+private fun ByteOutput.asOutputStream(): OutputStream = object : OutputStream() {
+    override fun write(b: Int) = this@asOutputStream.write(byteArrayOf(b.toByte()), 0, 1)
+    override fun write(b: ByteArray, off: Int, len: Int) = this@asOutputStream.write(b, off, len)
+    override fun close() = this@asOutputStream.close()
+}
 
 /** Running out of memory is an Error, not an Exception: turn it into a friendly message here. */
 internal inline fun <T> memorySafe(block: () -> T): T = try { block() } catch (e: OutOfMemoryError) { throw BackupException(TOO_BIG) }
 
 /** java.util.zip. Also used by the host tests. */
 object JvmZipCodec : ZipCodec {
-    override fun write(entries: Map<String, ByteArray>): ByteArray = memorySafe { writeZip(entries) }
-
-    override fun read(bytes: ByteArray): Map<String, ByteArray> = memorySafe { readZip(bytes) }
-
-    private fun writeZip(entries: Map<String, ByteArray>): ByteArray {
-        val out = ByteArrayOutputStream()
-        ZipOutputStream(out).use { zip ->
+    override fun writeTo(out: ByteOutput, entries: Sequence<Pair<String, () -> ByteArray?>>) = memorySafe {
+        ZipOutputStream(out.asOutputStream()).use { zip ->
             entries.forEach { (name, bytes) ->
+                val b = bytes() ?: return@forEach // read only now: one photo in memory at a time
                 zip.putNextEntry(ZipEntry(name))
-                zip.write(bytes)
+                zip.write(b)
                 zip.closeEntry()
             }
         }
-        return out.toByteArray()
     }
 
-    private fun readZip(bytes: ByteArray): Map<String, ByteArray> {
+    override fun read(input: ByteInput): ZipContents = memorySafe { readZip(input.asInputStream()) }
+
+    private fun readZip(input: InputStream): ZipContents {
         val result = mutableMapOf<String, ByteArray>()
-        var total = 0L
+        var photoBytes = 0L
+        var skipped = 0L
+        var leftOut = 0
+        var entries = 0
         try {
-            ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            ZipInputStream(input).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) continue
@@ -55,10 +86,20 @@ object JvmZipCodec : ZipCodec {
                         continue // unknown but harmless entry: ignore
                     }
                     if (name in result) throw BackupException(BackupService.DAMAGED)
-                    if (result.size >= BackupLimits.MAX_ENTRIES) throw BackupException("This backup has too many files.")
-                    val cap = if (name == DATA_ENTRY) BackupLimits.MAX_DATA_JSON else BackupLimits.MAX_TOTAL_UNZIPPED
-                    val data = readCapped(zip, minOf(cap, BackupLimits.MAX_TOTAL_UNZIPPED - total))
-                    total += data.size
+                    if (++entries > BackupLimits.MAX_ENTRIES) throw BackupException("This backup has too many files.")
+                    if (name == DATA_ENTRY) {
+                        result[name] = readCapped(zip, BackupLimits.MAX_DATA_JSON)
+                        continue
+                    }
+                    val data = readCapped(zip, BackupLimits.MAX_PHOTO_ENTRY)
+                    if (photoBytes + data.size > BackupLimits.MAX_IMPORT_PHOTO_BYTES) {
+                        // More photos than one import can hold: the data still comes in, these photos don't.
+                        leftOut++
+                        skipped += data.size
+                        if (skipped > BackupLimits.MAX_SKIPPED_BYTES) throw BackupException(TOO_BIG_TO_OPEN)
+                        continue
+                    }
+                    photoBytes += data.size
                     result[name] = data
                 }
             }
@@ -66,7 +107,7 @@ object JvmZipCodec : ZipCodec {
             throw BackupException(BackupService.NOT_OURS)
         }
         if (result.isEmpty()) throw BackupException(BackupService.NOT_OURS)
-        return result
+        return ZipContents(result, leftOut)
     }
 
     /** Counts the bytes actually read (entry headers can lie). */
@@ -78,7 +119,7 @@ object JvmZipCodec : ZipCodec {
             val r = input.read(buf)
             if (r < 0) break
             n += r
-            if (n > max) throw BackupException("This backup is too big to open.")
+            if (n > max) throw BackupException(TOO_BIG_TO_OPEN)
             out.write(buf, 0, r)
         }
         return out.toByteArray()
@@ -139,7 +180,7 @@ class FilePhotoStore(private val dir: File) : PhotoStore {
  * Android 10+), so the user can find it and restore it with "Import backup".
  */
 class DownloadsSafetyCopy(private val context: Context) : SafetyCopyStore {
-    override fun save(zip: ByteArray, fileName: String): String {
+    override fun save(fileName: String, write: (ByteOutput) -> Unit): String {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
@@ -150,7 +191,8 @@ class DownloadsSafetyCopy(private val context: Context) : SafetyCopyStore {
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw BackupException("Couldn't create the safety copy in Downloads.")
         try {
-            resolver.openOutputStream(uri)?.use { it.write(zip) } ?: throw BackupException("Couldn't write the safety copy.")
+            val out = resolver.openOutputStream(uri) ?: throw BackupException("Couldn't write the safety copy.")
+            out.buffered().asByteOutput().use(write) // streamed: one photo in memory at a time
             resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
         } catch (e: Exception) {
             resolver.delete(uri, null, null)

@@ -13,6 +13,7 @@ import app.mypantry.fridge.domain.Streak
 import app.mypantry.fridge.domain.UseByEdit
 import app.mypantry.fridge.data.backup.BackupContents
 import app.mypantry.fridge.data.backup.BackupException
+import app.mypantry.fridge.data.backup.PhotosTooBigException
 import app.mypantry.fridge.data.backup.ImportMode
 import app.mypantry.fridge.data.backup.ImportSummary
 import app.mypantry.fridge.data.backup.ParseResult
@@ -201,6 +202,8 @@ sealed interface BackupUi {
     data object Idle : BackupUi
     data class Busy(val text: String) : BackupUi
     data class Message(val text: String, val error: Boolean) : BackupUi
+    /** Photos are more than one backup can hold: offer to save the same file without them. */
+    data class PhotosTooBig(val text: String, val sink: ByteSink) : BackupUi
     data class Review(
         val contents: BackupContents, val merge: ImportSummary, val currentItems: Int, val currentProducts: Int,
     ) : BackupUi
@@ -320,18 +323,35 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
 
     fun backupFileName() = "pantry-backup-${today()}.zip"
 
-    /** Builds the zip (in the writer, so it's a consistent snapshot) and writes it where the user chose. */
-    fun exportTo(sink: ByteSink) {
+    /**
+     * Streams the zip (snapshot read in the writer, so it's consistent) to where the user chose.
+     * Too many photos: nothing is written and "Export without photos" is offered for the same file.
+     */
+    fun exportTo(sink: ByteSink, withPhotos: Boolean = true) {
         if (backupBusy()) return
-        _backup.value = BackupUi.Busy("Saving backup…")
+        _backup.value = BackupUi.Busy(if (withPhotos) "Saving backup…" else "Saving backup without photos…")
         viewModelScope.launch(writer) {
             _backup.value = try {
-                sink.write(c.backup.exportZip(nowIso()))
-                BackupUi.Message("Backup saved. Keep it somewhere safe, like Google Drive.", error = false)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                c.backup.export({ sink.open() }, nowIso(), withPhotos)
+                BackupUi.Message(
+                    if (withPhotos) "Backup saved. Keep it somewhere safe, like Google Drive."
+                    else "Backup saved without photos. Items will show their product picture or emoji when restored.",
+                    error = false,
+                )
+            } catch (e: CancellationException) { throw e } catch (e: PhotosTooBigException) {
+                BackupUi.PhotosTooBig(e.message.orEmpty(), sink)
+            } catch (e: Exception) {
+                sink.discard()
                 BackupUi.Message("Couldn't save the backup. ${friendly(e)}", error = true)
             }
         }
+    }
+
+    /** "Export without photos" after [BackupUi.PhotosTooBig]: the same file, data only. */
+    fun exportWithoutPhotos() {
+        val tooBig = _backup.value as? BackupUi.PhotosTooBig ?: return
+        _backup.value = BackupUi.Idle
+        exportTo(tooBig.sink, withPhotos = false)
     }
 
     /** Reads and checks the picked file; a good one opens the review screen. Never crashes on a bad file. */
@@ -340,7 +360,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         _backup.value = BackupUi.Busy("Checking backup…")
         viewModelScope.launch(writer) {
             _backup.value = try {
-                when (val r = c.backup.parse(source.read())) {
+                when (val r = c.backup.parse(source.open())) {
                     is ParseResult.Failed -> BackupUi.Message(r.message, error = true)
                     is ParseResult.Ok -> BackupUi.Review(
                         r.contents, c.backup.preview(r.contents, ImportMode.Merge),
@@ -374,7 +394,12 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    fun dismissBackup() { if (!backupBusy()) _backup.value = BackupUi.Idle }
+    fun dismissBackup() {
+        val now = _backup.value
+        if (now is BackupUi.Busy) return
+        if (now is BackupUi.PhotosTooBig) io { now.sink.discard() } // nothing was saved: remove the empty file
+        _backup.value = BackupUi.Idle
+    }
 
     /** null until the stored value has been read, so the Pantry tab never flashes the wrong layout. */
     val pantryView: StateFlow<PantryView?> = c.settings.observe(PantryView.key).map { PantryView.fromStored(it) }

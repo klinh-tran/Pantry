@@ -13,6 +13,11 @@ import app.mypantry.fridge.data.backup.JvmZipCodec
 import app.mypantry.fridge.data.backup.ParseResult
 import app.mypantry.fridge.data.backup.PhotoStore
 import app.mypantry.fridge.data.backup.SafetyCopyStore
+import app.mypantry.fridge.data.backup.ByteArrayInput
+import app.mypantry.fridge.data.backup.ByteArrayOutput
+import app.mypantry.fridge.data.backup.ByteInput
+import app.mypantry.fridge.data.backup.ByteOutput
+import app.mypantry.fridge.data.backup.PhotosTooBigException
 import app.mypantry.fridge.data.backup.readAtMost
 import app.mypantry.fridge.data.db.createDatabase
 import app.mypantry.fridge.data.repo.CategoryRepo
@@ -62,9 +67,9 @@ class BackupTest {
 
     private class FakeSafety(var fail: Boolean = false) : SafetyCopyStore {
         var saved: ByteArray? = null
-        override fun save(zip: ByteArray, fileName: String): String {
+        override fun save(fileName: String, write: (ByteOutput) -> Unit): String {
             if (fail) throw IllegalStateException("no space")
-            saved = zip
+            saved = ByteArrayOutput().also(write).toByteArray()
             return "Downloads/Pantry/$fileName"
         }
     }
@@ -339,13 +344,80 @@ class BackupTest {
         assertFalse(exported.hasAny())
     }
 
-    @Test fun tooManyPhotosAreRefusedBeforeAnyIsRead() {
+    @Test fun tooManyPhotosAreRefusedBeforeAnyIsReadOrWritten() {
         val a = Phone().apply { fill() }
         a.photos.sizes["/photos/own.jpg"] = BackupLimits.MAX_PHOTO_BYTES + 1
         a.photos.reads = 0
-        val e = assertFailsWith<BackupException> { a.backup.exportZip(now) }
-        assertTrue("Remove some photos" in e.message!!, e.message)
+        var opened = false
+        val e = assertFailsWith<PhotosTooBigException> { a.backup.export({ opened = true; ByteArrayOutput() }, now) }
+        assertTrue("without photos" in e.message!!, e.message)
         assertEquals(0, a.photos.reads)
+        assertFalse(opened) // the file isn't even opened
+    }
+
+    @Test fun exportWithoutPhotosKeepsAllDataAndRestores() {
+        val a = Phone().apply { fill() }
+        a.photos.sizes["/photos/own.jpg"] = BackupLimits.MAX_PHOTO_BYTES + 1
+        val zip = a.backup.exportZip(now, withPhotos = false)
+        val entries = JvmZipCodec.read(zip)
+        assertEquals(setOf(DATA_ENTRY), entries.keys)
+        val b = Phone()
+        b.backup.import(b.parseOk(zip), ImportMode.Replace, now)
+        assertEquals(a.stock.all().size, b.stock.all().size)
+        assertTrue(b.stock.all().all { it.userPhotoPath == null })
+        assertEquals(a.normalised().drop(3), b.normalised().drop(3)) // aliases and settings too
+    }
+
+    @Test fun replaceAllIsNeverBlockedByTheSizeOfThePhotosOnThePhone() {
+        val phone = Phone().apply { fill() }
+        phone.photos.sizes["/photos/own.jpg"] = BackupLimits.MAX_PHOTO_BYTES * 3 // far over one export
+        val incoming = Phone().apply { products.insert("Cheddar", cat("Dairy & eggs")).let { stock.add(it, today) } }.backup.exportZip(now)
+        val (s, at) = phone.backup.import(phone.parseOk(incoming), ImportMode.Replace, now)
+        assertEquals(1, s.stockAdded)
+        assertNotNull(at)
+        // The safety copy still has every photo: nothing from the phone is lost.
+        assertContentEquals(byteArrayOf(1, 2, 3, 4), JvmZipCodec.read(phone.safety.saved!!).entries.first { it.key.startsWith("photos/") }.value)
+    }
+
+    @Test fun aBackupWithMorePhotosThanOneImportHoldsRestoresTheDataAndSaysSo() {
+        val a = Phone().apply { fill() }
+        val good = JvmZipCodec.read(a.backup.exportZip(now))
+        val data = Json.parseToJsonElement(good.getValue(DATA_ENTRY).decodeToString()).jsonObject
+        // Six more lines with big photos: together more than the import budget.
+        val stock = data.getValue("stock").jsonArray
+        val first = stock.first().jsonObject
+        val big = 19 * 1024 * 1024 // under the one-photo limit; six of them are more than one import holds
+        val extra = (1..6).map { i ->
+            JsonObject(first + mapOf("id" to JsonPrimitive(900L + i), "photo" to JsonPrimitive("photos/big$i.jpg")))
+        }
+        val newData = JsonObject(data + ("stock" to JsonArray(stock + extra)))
+        val photo = TestPhotos.jpeg()
+        val bigPhoto = photo + ByteArray(big - photo.size) // a valid JPEG start, padded
+        val zip = JvmZipCodec.write(
+            mapOf(DATA_ENTRY to newData.toString().encodeToByteArray()) + good.filterKeys { it != DATA_ENTRY } +
+                (1..6).associate { "photos/big$it.jpg" to bigPhoto },
+        )
+        val c = Phone().parseOk(zip)
+        assertTrue(c.photosLeftOut >= 1, "left out ${c.photosLeftOut}")
+        val b = Phone()
+        val (s, _) = b.backup.import(c, ImportMode.Replace, now)
+        assertEquals(a.stock.all().size + 6, s.stockAdded) // every line restored
+        assertEquals(a.stock.all().size + 6, b.stock.all().size)
+    }
+
+    @Test fun parsingStreamsFromAFileWithoutLoadingItWhole() {
+        val a = Phone().apply { fill() }
+        val zip = a.backup.exportZip(now)
+        var reads = 0
+        val input = object : ByteInput {
+            val inner = ByteArrayInput(zip)
+            var closed = false
+            override fun read(buffer: ByteArray): Int { reads++; return inner.read(buffer) }
+            override fun close() { closed = true }
+        }
+        assertIs<ParseResult.Ok>(a.backup.parse(input))
+        assertTrue(input.closed)
+        assertTrue(reads > 1)
     }
 
     @Test fun lookupCacheIsNotInBackups() {

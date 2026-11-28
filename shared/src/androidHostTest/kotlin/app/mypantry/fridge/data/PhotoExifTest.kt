@@ -55,7 +55,7 @@ class PhotoExifTest {
             val stock = StockRepo(db)
             val milk = products.insert("Milk", categories.all().first().id)
             stock.add(milk, LocalDate(2026, 11, 27), userPhotoPath = path)
-            val backup = BackupService(db, products, stock, SettingsRepo(db), BackupPlatform(JvmZipCodec, store, SafetyCopyStore { _, n -> n }))
+            val backup = BackupService(db, products, stock, SettingsRepo(db), BackupPlatform(JvmZipCodec, store, SafetyCopyStore { n, _ -> n }))
             val photos = JvmZipCodec.read(backup.exportZip("2026-11-27T10:15:30Z")).filterKeys { it.startsWith("photos/") }
             photos.forEach { (name, bytes) -> assertFalse(bytes.hasExif(), "exported $name still has EXIF") }
         } finally {

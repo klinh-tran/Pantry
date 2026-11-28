@@ -8,16 +8,25 @@ const val DATA_ENTRY = "data.json"
 const val PHOTO_DIR = "photos/"
 
 /**
- * Size limits on import, so a huge or hostile file can't exhaust memory (everything is held in
- * memory; apps get ~256-512 MB). See MAX_PHOTO_BYTES for photos.
+ * Size limits. Export and the safety copy stream the zip (one photo in memory at a time), so they
+ * need no memory limit. Import streams the file too, but holds the photos it restores in memory
+ * until the single transaction commits (apps get ~256-512 MB), so photos are limited there.
  */
 object BackupLimits {
-    // Photos are taken at about 1280x960 (~200-400 KB each), so 48 MB holds 100+ item photos.
-    // Everything is held in memory; streaming the zip is the real fix if photo counts grow.
-    const val MAX_FILE_BYTES = 48L * 1024 * 1024
-    /** Photos in one backup, leaving room for data.json and zip overhead. */
-    const val MAX_PHOTO_BYTES = 44L * 1024 * 1024
-    const val MAX_TOTAL_UNZIPPED = 96L * 1024 * 1024
+    /**
+     * Photos the import restores. Item photos are at most 1600 px, ~85% JPEG (~150-500 KB), so
+     * this holds roughly 200-600 of them.
+     */
+    const val MAX_IMPORT_PHOTO_BYTES = 96L * 1024 * 1024
+    /**
+     * Photos in an export. Kept under [MAX_IMPORT_PHOTO_BYTES] (room for data.json and zip
+     * overhead), so every normal backup restores in full. Over it, "Export without photos" is offered.
+     */
+    const val MAX_PHOTO_BYTES = 88L * 1024 * 1024
+    /** One photo entry: real ones are well under 1 MB, so anything this big is refused as hostile. */
+    const val MAX_PHOTO_ENTRY = 20L * 1024 * 1024
+    /** Photos beyond the import budget are unpacked only to skip them; past this much the file is refused. */
+    const val MAX_SKIPPED_BYTES = 512L * 1024 * 1024
     const val MAX_DATA_JSON = 5L * 1024 * 1024 // a 500-item pantry is a few hundred KB; parsing needs many times this in memory
     const val MAX_ENTRIES = 5_000
     const val MAX_ROWS = 25_000
@@ -63,17 +72,73 @@ data class StockRow(
 @Serializable data class SettingRow(val key: String, val value: String)
 
 /** A user-facing problem with a backup file; the message is shown as is. */
-class BackupException(message: String) : Exception(message)
+open class BackupException(message: String) : Exception(message)
+
+/** The item photos are more than one backup can restore; the user can export without them. */
+class PhotosTooBigException(val megabytes: Long) : BackupException(
+    "Your item photos add up to $megabytes MB, more than one backup can hold " +
+        "(${BackupLimits.MAX_PHOTO_BYTES / (1024 * 1024)} MB). You can export without photos instead. Nothing was changed.",
+)
+
+/** A file being read a chunk at a time (a picked backup), so it is never loaded whole. */
+interface ByteInput : AutoCloseable {
+    /** Fills [buffer] from the start; returns how many bytes were read, or -1 at the end. */
+    fun read(buffer: ByteArray): Int
+}
+
+/** A file being written a chunk at a time (a backup being saved). */
+interface ByteOutput : AutoCloseable {
+    fun write(bytes: ByteArray, offset: Int, length: Int)
+}
+
+class ByteArrayInput(private val bytes: ByteArray) : ByteInput {
+    private var at = 0
+    override fun read(buffer: ByteArray): Int {
+        if (at >= bytes.size) return -1
+        val n = minOf(buffer.size, bytes.size - at)
+        bytes.copyInto(buffer, 0, at, at + n)
+        at += n
+        return n
+    }
+    override fun close() {}
+}
+
+class ByteArrayOutput : ByteOutput {
+    private val chunks = mutableListOf<ByteArray>()
+    override fun write(bytes: ByteArray, offset: Int, length: Int) { chunks += bytes.copyOfRange(offset, offset + length) }
+    override fun close() {}
+    fun toByteArray(): ByteArray {
+        val out = ByteArray(chunks.sumOf { it.size })
+        var at = 0
+        chunks.forEach { it.copyInto(out, at); at += it.size }
+        return out
+    }
+}
+
+/** What a zip held: entries kept, and photos left out because the import budget was used up. */
+class ZipContents(val entries: Map<String, ByteArray>, val photosLeftOut: Int = 0)
 
 /** Zip reading/writing. Android uses java.util.zip; other platforms come later. */
 interface ZipCodec {
-    fun write(entries: Map<String, ByteArray>): ByteArray
+    fun write(entries: Map<String, ByteArray>): ByteArray = ByteArrayOutput().also { out ->
+        writeTo(out, entries.entries.asSequence().map { (name, bytes) -> name to { bytes } })
+    }.toByteArray()
 
     /**
-     * Reads every entry, counting real bytes read against the limits. Throws [BackupException]
-     * for something that isn't a zip, is too big, or has an unsafe entry name (e.g. "../").
+     * Streams a zip to [out]. Each entry's bytes are made only when it is written (so photos are
+     * read one at a time); an entry whose bytes are null is left out.
      */
-    fun read(bytes: ByteArray): Map<String, ByteArray>
+    fun writeTo(out: ByteOutput, entries: Sequence<Pair<String, () -> ByteArray?>>)
+
+    fun read(bytes: ByteArray): Map<String, ByteArray> = read(ByteArrayInput(bytes)).entries
+
+    /**
+     * Reads every entry as the file streams in, counting real bytes read against the limits.
+     * Photos past [BackupLimits.MAX_IMPORT_PHOTO_BYTES] are skipped and counted, not refused.
+     * Throws [BackupException] for something that isn't a zip, is hostile (a single huge entry,
+     * too many entries) or has an unsafe entry name (e.g. "../").
+     */
+    fun read(input: ByteInput): ZipContents
 }
 
 data class StoredPhoto(val path: String, val modifiedMillis: Long)
@@ -91,9 +156,12 @@ interface PhotoStore {
     fun delete(path: String)
 }
 
-/** Where the automatic copy goes before "Replace all". Returns where it was saved, for the message. */
+/**
+ * Where the automatic copy goes before "Replace all". [write] streams the zip into the file.
+ * Returns where it was saved, for the message.
+ */
 fun interface SafetyCopyStore {
-    fun save(zip: ByteArray, fileName: String): String
+    fun save(fileName: String, write: (ByteOutput) -> Unit): String
 }
 
 class BackupPlatform(val zip: ZipCodec, val photos: PhotoStore, val safety: SafetyCopyStore) {
@@ -103,8 +171,8 @@ class BackupPlatform(val zip: ZipCodec, val photos: PhotoStore, val safety: Safe
             fun no(): Nothing = throw BackupException("Backups aren't available on this device yet.")
             BackupPlatform(
                 object : ZipCodec {
-                    override fun write(entries: Map<String, ByteArray>) = no()
-                    override fun read(bytes: ByteArray) = no()
+                    override fun writeTo(out: ByteOutput, entries: Sequence<Pair<String, () -> ByteArray?>>) = no()
+                    override fun read(input: ByteInput): ZipContents = no()
                 },
                 object : PhotoStore {
                     override fun read(path: String): ByteArray? = null

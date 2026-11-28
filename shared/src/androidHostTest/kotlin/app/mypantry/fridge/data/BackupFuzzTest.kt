@@ -66,7 +66,8 @@ class BackupFuzzTest {
         val products = ProductRepo(db)
         val stock = StockRepo(db)
         val settings = SettingsRepo(db)
-        private val safety = SafetyCopyStore { zip, fileName ->
+        private val safety = SafetyCopyStore { fileName, write ->
+            val zip = app.mypantry.fridge.data.backup.ByteArrayOutput().also(write).toByteArray()
             File(appDir, "safety").apply { mkdirs() }.resolve(fileName.substringAfterLast('/')).writeBytes(zip); "Downloads/Pantry/$fileName"
         }
         val backup = BackupService(db, products, stock, settings, BackupPlatform(JvmZipCodec, FilePhotoStore(photoDir), safety))

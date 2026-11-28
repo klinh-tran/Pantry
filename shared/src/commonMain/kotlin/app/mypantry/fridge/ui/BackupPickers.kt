@@ -2,11 +2,19 @@ package app.mypantry.fridge.ui
 
 import androidx.compose.runtime.Composable
 
-/** Where the user chose to save a backup. Blocking; call off the main thread. */
-fun interface ByteSink { fun write(bytes: ByteArray) }
+import app.mypantry.fridge.data.backup.ByteInput
+import app.mypantry.fridge.data.backup.ByteOutput
 
-/** The backup file the user picked, read with a size limit. Blocking; call off the main thread. */
-fun interface ByteSource { fun read(): ByteArray }
+/** Where the user chose to save a backup. Blocking; call off the main thread. */
+interface ByteSink {
+    /** Opens the file for writing (from the start). */
+    fun open(): ByteOutput
+    /** Removes the (empty) file when nothing was saved after all. */
+    fun discard() {}
+}
+
+/** The backup file the user picked, opened for streaming. Blocking; call off the main thread. */
+fun interface ByteSource { fun open(): ByteInput }
 
 /** System file saver/picker (no storage permission). [available] is false where not built yet. */
 class BackupPickers(val available: Boolean, val export: (suggestedName: String) -> Unit, val import: () -> Unit)

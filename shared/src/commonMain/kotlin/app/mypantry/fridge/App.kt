@@ -162,6 +162,7 @@ fun App(container: AppContainer) {
                                 backup, pickers.available,
                                 onExport = { pickers.export(vm.backupFileName()) },
                                 onImport = pickers.import, onDismiss = vm::dismissBackup,
+                                onExportWithoutPhotos = vm::exportWithoutPhotos,
                             )
                         },
                     )
