@@ -279,4 +279,14 @@ class RoomLayoutTest {
         }
         assertTrue(RoomGeometry.fitScaleWithBar(306f, 318f, 112f) < RoomGeometry.fitScaleWithBar(306f, 318f, 56f))
     }
+
+    @Test fun talkBackReadsZonesTopToBottomThenTheirItems() {
+        assertEquals(listOf(Zone.Cupboard, Zone.Fridge, Zone.Counter, Zone.UnderCounter, Zone.Freezer, Zone.Bag), RoomGeometry.readingOrder)
+        val order = RoomGeometry.readingOrder.flatMap { z ->
+            listOf(RoomGeometry.traversal(z), RoomGeometry.traversal(z, door = true)) +
+                (0 until RoomGeometry.spec(z).capacity).map { RoomGeometry.traversal(z, RoomGeometry.slot(z, it)) }
+        }
+        assertEquals(order.sorted(), order) // name, door, then slots shelf by shelf, left to right; zone after zone
+        assertEquals(order.size, order.toSet().size)
+    }
 }

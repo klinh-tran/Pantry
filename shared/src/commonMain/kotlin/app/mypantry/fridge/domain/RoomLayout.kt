@@ -36,6 +36,22 @@ object RoomGeometry {
 
     fun spec(zone: Zone): ZoneSpec = zones.first { it.zone == zone }
 
+    /** Zones as a screen reader goes through them: top to bottom, then left to right. */
+    val readingOrder: List<Zone> = zones.sortedWith(compareBy({ it.area.y }, { it.area.x })).map { it.zone }
+
+    /**
+     * TalkBack order inside the room: each zone in [readingOrder], its name first, then its door,
+     * then its items shelf by shelf, left to right ([slot] null = the zone itself, [door] = its door).
+     */
+    fun traversal(zone: Zone, slot: Rect? = null, door: Boolean = false): Float {
+        val base = readingOrder.indexOf(zone) * 1000f
+        return when {
+            slot != null -> base + 2f + (slot.y - spec(zone).area.y) + slot.x / 1000f
+            door -> base + 1f
+            else -> base
+        }
+    }
+
     /** The slot for position [index] (0-based) in [zone]: shelves fill left to right, top shelf first. */
     fun slot(zone: Zone, index: Int): Rect {
         val z = spec(zone)

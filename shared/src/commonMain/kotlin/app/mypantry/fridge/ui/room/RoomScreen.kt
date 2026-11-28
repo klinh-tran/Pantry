@@ -18,6 +18,9 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.traversalIndex
 import app.mypantry.fridge.domain.homeFor
 import app.mypantry.fridge.domain.zoneAt
 import kotlinx.coroutines.delay
@@ -121,7 +124,7 @@ import coil3.compose.AsyncImage
 import kotlinx.datetime.LocalDate
 
 /** The room's own warm kitchen colours: the same in every festival theme (only the app chrome follows the theme). */
-private object Kitchen {
+internal object Kitchen {
     val Wall = Color(0xFFF3E4CF)
     val Ink = Color(0xFF3A2F26)
     val Wood = Color(0xFFC79B66)
@@ -275,8 +278,10 @@ fun RoomScreen(
             val w = c.maxWidth
             val h = c.maxHeight
             val gap = 4.dp.roundToPx()
+            val covered = coachSeen == false || showHelp
             val bar = subcompose("bar") {
                 RoomBar(
+                    modifier = if (covered) Modifier.clearAndSetSemantics {} else Modifier,
                     onPutAway = { open = doorZones.map { it.stored }; onPutAway() }, onAdd = onAdd,
                     onReset = { confirmReset = true }, onHelp = { showHelp = true },
                 )
@@ -286,7 +291,7 @@ fun RoomScreen(
             val roomW = (RoomGeometry.WIDTH * scale).dp.roundToPx()
             val roomH = (RoomGeometry.HEIGHT * scale).dp.roundToPx()
             val room = subcompose("room") {
-                Box(Modifier.clipToBounds()) {
+                Box(Modifier.clipToBounds().then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)) {
                     ScaledRoom(scale) {
                         Room(
                             layout, isOpen = { it.stored in open },
@@ -300,7 +305,7 @@ fun RoomScreen(
                     FullScreenButton(fullScreen, onToggleFullScreen, Modifier.align(Alignment.TopEnd).padding(top = if (fullScreen) 10.dp else 6.dp, end = 8.dp))
                 }
             }.map { it.measure(Constraints.fixed(roomW, roomH)) }
-            val coach = if (coachSeen == false || showHelp) subcompose("coach") { CoachCard({ showHelp = false; onCoachDone() }, Modifier.fillMaxSize()) }
+            val coach = if (covered) subcompose("coach") { CoachCard({ showHelp = false; onCoachDone() }, Modifier.fillMaxSize()) }
                 .map { it.measure(Constraints.fixed(w, h)) } else emptyList()
             layout(w, h) {
                 room.forEach { it.place((w - roomW) / 2, 0) }
@@ -315,7 +320,12 @@ fun RoomScreen(
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset the room?") },
-            text = { Text("Everything goes back to its suggested place and your remembered places are forgotten. You can undo this.") },
+            text = {
+                Text(
+                    "Everything goes back to its suggested place and your remembered places are forgotten. You can undo this.",
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { confirmReset = false; open = listOf(Zone.Fridge.stored); onReset() }) { Text("Reset room") }
             },
@@ -354,9 +364,14 @@ private fun Room(
     val now = rememberUpdatedState(RoomInput(layout, isOpen, onToggle, onEdit, onMore, onMove, onPinch))
     Box(
         Modifier.size(RoomGeometry.WIDTH.dp, RoomGeometry.HEIGHT.dp).background(Kitchen.Wall)
+            .semantics { isTraversalGroup = true }
             .pointerInput(scale) { roomGestures(drag, scale) { now.value } },
     ) {
         Furniture(bagCount = layout.inZone(Zone.Bag).size + (layout.overflow(Zone.Bag)?.hidden ?: 0))
+        RoomGeometry.zones.forEach { z ->
+            val n = layout.inZone(z.zone).size + (layout.overflow(z.zone)?.hidden ?: 0)
+            ZoneLabel(z.zone, n, closed = z.zone in doorZones && !isOpen(z.zone))
+        }
         // One door node each (so the hinge animates both ways): open doors sit under the food,
         // squashed to their hinge with an edge strip that closes them; closed doors cover their zone.
         doors.forEach { d ->
@@ -565,7 +580,8 @@ private fun DoorView(d: Door, open: Boolean, animate: Boolean, layout: RoomLayou
             .then(
                 // Both halves open the zone; only the first is announced, so TalkBack says it once.
                 if (open) Modifier.clearAndSetSemantics {}
-                else if (first) Modifier.clickable(onClickLabel = label, role = Role.Button) { onToggle(d.zone) }.semantics { contentDescription = label }
+                else if (first) Modifier.clickable(onClickLabel = label, role = Role.Button) { onToggle(d.zone) }
+                    .semantics { contentDescription = label; traversalIndex = RoomGeometry.traversal(d.zone, door = true) }
                 else Modifier.clickable { onToggle(d.zone) }.clearAndSetSemantics {},
             ),
     ) {
@@ -612,13 +628,32 @@ private fun FridgeDisplay(layout: RoomLayout, modifier: Modifier) {
     }
 }
 
+/**
+ * A zone's name for TalkBack ("Fridge, 4 items, closed"), read before its door and items. Covers
+ * the zone, under everything, so touch exploration finds the items and doors first.
+ */
+@Composable
+private fun ZoneLabel(zone: Zone, count: Int, closed: Boolean) {
+    val text = zone.title + ", " + (if (count == 1) "1 item" else "$count items") + (if (closed) ", closed" else "")
+    Box(
+        Modifier.at(RoomGeometry.spec(zone).area).clearAndSetSemantics {
+            contentDescription = text
+            heading()
+            traversalIndex = RoomGeometry.traversal(zone)
+        },
+    )
+}
+
 /** The hinge-edge strip of an open door: tap to close (the room's gestures handle the tap; items always win). */
 @Composable
 private fun CloseStrip(d: Door, first: Boolean, onToggle: (Zone) -> Unit) {
     val label = "Close ${d.zone.title}"
     Box(
         Modifier.zIndex(0.5f).at(d.closeStrip).then(
-            if (first) Modifier.semantics { contentDescription = label; role = Role.Button; onClick(label) { onToggle(d.zone); true } }
+            if (first) Modifier.semantics {
+                contentDescription = label; role = Role.Button; onClick(label) { onToggle(d.zone); true }
+                traversalIndex = RoomGeometry.traversal(d.zone, door = true)
+            }
             else Modifier.clearAndSetSemantics {},
         ),
     )
@@ -660,6 +695,7 @@ private fun ItemTile(
                 else Modifier.clearAndSetSemantics {
                     contentDescription = desc
                     role = Role.Button
+                    traversalIndex = RoomGeometry.traversal(t.zone, t.slot)
                     onClick("Edit") { onEdit(t.entry); true }
                     customActions = Zone.entries.filter { it != t.zone }.map { z ->
                         CustomAccessibilityAction("Move to ${z.title}") { onMove(t.entry, z, null, null); true }
@@ -681,6 +717,8 @@ private fun TileFace(t: RoomTile) {
             )
         }
         if (t.soon) {
+            // A thin dark rim outside the demo's white ring keeps the dot visible on the bag's tan (contrast >= 3:1 everywhere).
+            Box(Modifier.offset(39.dp, 1.dp).size(12.dp).background(Kitchen.Ink.copy(alpha = 0.6f), CircleShape))
             Box(Modifier.offset(40.dp, 2.dp).size(10.dp).background(Kitchen.Alert, CircleShape).border(2.dp, Color.White, CircleShape))
         }
         if (t.entry.stock.qty > 1.0) {
@@ -773,7 +811,10 @@ private fun MoreChip(zone: Zone, hidden: Int, slot: Rect, hiddenBehindDoor: Bool
     Box(
         Modifier.zIndex(1f).at(slot).then(
             if (hiddenBehindDoor) Modifier.clearAndSetSemantics {}
-            else Modifier.clearAndSetSemantics { contentDescription = desc; role = Role.Button; onClick { onClick(); true } },
+            else Modifier.clearAndSetSemantics {
+                contentDescription = desc; role = Role.Button; onClick { onClick(); true }
+                traversalIndex = RoomGeometry.traversal(zone, slot)
+            },
         ),
         contentAlignment = Alignment.Center,
     ) {
@@ -867,7 +908,8 @@ private fun Pill(text: String, dark: Boolean, onClick: () -> Unit) {
 private fun CoachCard(onDone: () -> Unit, modifier: Modifier) {
     Box(
         modifier.background(Color(0x8C3A2F26))
-            .clickable(interactionSource = null, indication = null, onClick = {}).clearAndSetSemantics {},
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }
+            .semantics { paneTitle = "Your kitchen" },
         contentAlignment = Alignment.Center,
     ) {
         Column(
