@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.mapLatest
 import app.mypantry.fridge.domain.MealIdea
 import app.mypantry.fridge.domain.mealIdeas
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -358,6 +359,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch(writer) {
             _backup.value = try {
                 val (s, safety) = c.backup.import(review.contents, mode, nowIso())
+                if (s.photosAdded > 0) shrinkOldPhotos(force = true) // photos from older backups may be big
                 val added = "${s.stockAdded} ${if (s.stockAdded == 1) "item" else "items"}"
                 BackupUi.Message(
                     when (mode) {
@@ -396,11 +398,12 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
      * matching the edited name/brand/variant, so other batches of the old product are untouched.
      */
     /** Returns false (and does nothing) if the form is invalid or a save is already running. */
-    fun save(f: ItemForm): Boolean {
-        if (!f.canSave || _saving.value) return false
+    fun save(form: ItemForm): Boolean {
+        if (!form.canSave || _saving.value) return false
         _saving.value = true
-        val categoryId = f.categoryId!!
+        val categoryId = form.categoryId!!
         viewModelScope.launch(writer) {
+            val f = form.copy(photoPath = current(form.photoPath))
             var oldPhoto: String? = null
             try {
                 c.db.transaction {
@@ -436,6 +439,33 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         if (path != null && !c.stock.photoInUse(path)) runCatching { c.photos.delete(path) }
     }
 
+    /**
+     * Photos the shrink pass moved this session (original -> smaller copy). A form opened before the
+     * move still holds the original's path; saving it is translated, so no line points at a deleted file.
+     * Writer only.
+     */
+    private val movedPhotos = mutableMapOf<String, String>()
+    private fun current(path: String?): String? = path?.let { movedPhotos[it] ?: it }
+
+    /**
+     * Shrinks big photos saved before shrinking existed (once; again after a restore). The slow part
+     * (decode, scale, encode) runs off the writer; each swap is one short step on it, so taps aren't held up.
+     */
+    private fun shrinkOldPhotos(force: Boolean = false) {
+        viewModelScope.launch {
+            runCatching {
+                val pass = c.photoShrink
+                if (!force && withContext(writer) { pass.isDone() }) return@launch
+                val todo = withContext(writer) { pass.candidates() }
+                for (path in todo) {
+                    val copy = withContext(Dispatchers.IO) { pass.copy(path) } ?: continue
+                    withContext(writer) { if (pass.swap(path, copy)) movedPhotos[path] = copy }
+                }
+                withContext(writer) { pass.markDone() }
+            }
+        }
+    }
+
     init {
         // Photo files no line uses (a retake, a cancelled form) are tidied on launch. Recent ones
         // are kept: a form that hasn't been saved yet may still be using them.
@@ -446,6 +476,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                 c.photos.all().filter { it.path !in used && it.modifiedMillis < cutoff }.forEach { c.photos.delete(it.path) }
             }
         }
+        shrinkOldPhotos()
     }
 
     // ---------- Barcode lookup ----------

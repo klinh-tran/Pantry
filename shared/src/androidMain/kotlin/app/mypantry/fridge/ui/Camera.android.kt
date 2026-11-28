@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.mypantry.fridge.data.backup.photoStore
 import app.mypantry.fridge.data.cleanPhotoFile
+import app.mypantry.fridge.data.shrinkPhotoInPlace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import app.mypantry.fridge.domain.Barcodes
@@ -183,6 +184,8 @@ actual fun CameraPreview(
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                     val ok = runCatching { cleanPhotoFile(file) }.getOrDefault(false)
+                    // Item photos: at most 1600 px and ~85% JPEG. Receipts stay sharp for reading (deleted after).
+                    if (ok && mode == CameraMode.Photo) runCatching { shrinkPhotoInPlace(file) }
                     if (ok) {
                         main.execute { photoNow(file.absolutePath) }
                     } else {

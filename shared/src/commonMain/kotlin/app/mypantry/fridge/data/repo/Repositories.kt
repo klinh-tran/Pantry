@@ -248,6 +248,13 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
     fun photoInUse(path: String): Boolean = q.countWithPhoto(path).executeAsOne() > 0
     fun photoPaths(): Set<String> = q.photoPaths().executeAsList().mapNotNull { it }.toSet()
 
+    /** Points every line using photo [oldPath] at [newPath], in one transaction. False (nothing changed) if none uses it. */
+    fun replacePhoto(oldPath: String, newPath: String): Boolean = db.transactionWithResult {
+        if (!photoInUse(oldPath)) return@transactionWithResult false
+        q.replacePhoto(newPath, oldPath)
+        true
+    }
+
     fun byId(id: Long): StockItem? = q.selectById(id).executeAsOneOrNull()
     fun all(): List<StockItem> = q.selectAll().executeAsList()
     fun observeAll(): Flow<List<StockItem>> = q.selectAll().asFlow().mapToList(ctx)

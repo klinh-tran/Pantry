@@ -22,6 +22,8 @@ class AppContainer(
     offFetcher: OffFetcher? = null,
     /** On-device text recognition (ML Kit on Android); none on other platforms yet. */
     val textReader: TextReader = TextReader.None,
+    /** Makes smaller copies of big item photos (Android); none on other platforms yet. */
+    photoShrinker: PhotoShrinker = PhotoShrinker.None,
 ) {
     val db = createDatabase(driverFactory.create())
     val categories = CategoryRepo(db)
@@ -31,6 +33,8 @@ class AppContainer(
     val backup = BackupService(db, products, stock, settings, backupPlatform)
     /** The user's own item photos (app-private files). */
     val photos = backupPlatform.photos
+    /** One-time shrink of big photos saved before shrinking existed (and after a restore). */
+    val photoShrink = PhotoShrinkPass(stock, settings, photos, photoShrinker)
     /** Built on first scan, so no network client is created at launch. */
     val lookup by lazy {
         BarcodeLookupService(db, offFetcher ?: KtorOffFetcher(pantryHttpClient())) { Clock.System.todayIn(TimeZone.currentSystemDefault()) }

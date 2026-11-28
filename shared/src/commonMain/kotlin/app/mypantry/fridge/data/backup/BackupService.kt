@@ -41,6 +41,9 @@ data class ImportSummary(
 
 private val json = Json { prettyPrint = true; encodeDefaults = true }
 
+/** Settings about this phone, not the pantry: never exported. */
+private val DEVICE_ONLY_SETTINGS = setOf(app.mypantry.fridge.data.PhotoShrink.DONE_KEY)
+
 /** Exports and imports the whole database. Every import is one transaction: all or nothing. */
 class BackupService(
     private val db: PantryDatabase,
@@ -81,7 +84,8 @@ class BackupService(
                 .map { ProductRow(it.id, it.name, it.brand, it.variant, it.barcode, it.categoryId, it.officialImageUrl) },
             stock = stockRows,
             aliases = db.receiptAliasQueries.selectAll().executeAsList().map { AliasRow(it.rawText, it.productId) },
-            settings = db.settingQueries.selectAll().executeAsList().map { SettingRow(it.key, it.value_) },
+            // Per-phone bookkeeping (has this phone's photo shrink run?) isn't carried to another phone.
+            settings = db.settingQueries.selectAll().executeAsList().filter { it.key !in DEVICE_ONLY_SETTINGS }.map { SettingRow(it.key, it.value_) },
         )
         BackupContents(file, photos)
     }

@@ -69,3 +69,6 @@ SELECT COUNT(*) FROM StockItem WHERE userPhotoPath = ?;
 
 photoPaths:
 SELECT DISTINCT userPhotoPath FROM StockItem WHERE userPhotoPath IS NOT NULL;
+
+replacePhoto:
+UPDATE StockItem SET userPhotoPath = :newPath WHERE userPhotoPath = :oldPath;
