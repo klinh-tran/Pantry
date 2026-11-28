@@ -14,6 +14,7 @@ import app.mypantry.fridge.domain.UseByEdit
 import app.mypantry.fridge.data.backup.BackupContents
 import app.mypantry.fridge.data.backup.BackupException
 import app.mypantry.fridge.data.repo.UsedUp
+import app.mypantry.fridge.domain.BackupReminder
 import app.mypantry.fridge.data.backup.PhotosTooBigException
 import app.mypantry.fridge.data.backup.ImportMode
 import app.mypantry.fridge.data.backup.ImportSummary
@@ -29,6 +30,7 @@ import app.mypantry.fridge.data.lookup.LookupResult
 import app.mypantry.fridge.domain.Barcodes
 import app.mypantry.fridge.domain.PhotoSuggestion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import app.mypantry.fridge.domain.MealIdea
@@ -235,7 +237,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), today())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val ideas: StateFlow<List<MealIdea>?> = kotlinx.coroutines.flow.combine(c.stock.observeEntries(), today) { e, d -> e to d }
+    val ideas: StateFlow<List<MealIdea>?> = combine(c.stock.observeEntries(), today) { e, d -> e to d }
         .mapLatest { (e, d) -> mealIdeas(e, d) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -248,7 +250,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
-    fun adjustQty(stockId: Long, delta: Double) = io { c.stock.adjustQty(stockId, delta) }
+    fun adjustQty(stockId: Long, delta: Double) = io { c.stock.adjustQty(stockId, delta); noteChanges() }
     private val _poofingId = MutableStateFlow<Long?>(null)
     /** The card currently playing its poof; it is deleted when the animation ends. */
     val poofingId: StateFlow<Long?> = _poofingId.asStateFlow()
@@ -275,13 +277,55 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch {
             if (animate) { _poofingId.value = stockId; delay(POOF_MS) }
             val name = entries.value.firstOrNull { it.stock.id == stockId }?.product?.name
-            val used = withContext(writer) { c.stock.useUpWithUndo(stockId, today(), c.settings) }
+            val used = withContext(writer) { c.stock.useUpWithUndo(stockId, today(), c.settings).also { if (it != null) noteChanges() } }
             if (_poofingId.value == stockId) _poofingId.value = null
             if (used != null) {
                 offerUndo(used, name)
                 cheer("Yum! Saved from the bin.", used.streak.days)
             }
         }
+    }
+
+    // ---------- Backup reminder ----------
+
+    /** Whether the Pantry screen shows "Time for a backup?" (see [BackupReminder]). */
+    val backupReminder: StateFlow<Boolean> = combine(
+        c.settings.observe(BackupReminder.LAST_EXPORT_KEY), c.settings.observe(BackupReminder.SINCE_KEY),
+        c.settings.observe(BackupReminder.CHANGES_KEY), c.settings.observe(BackupReminder.DISMISSED_KEY), today,
+    ) { last, since, changes, dismissed, day -> BackupReminder.read(last, since, changes, dismissed) to day }
+        .combine(c.stock.observeEntries()) { (state, day), e -> BackupReminder.shouldShow(state, day, hasItems = e.isNotEmpty()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** Counts [n] saved changes towards the reminder. Call on the writer, after the change committed. */
+    private fun noteChanges(n: Int = 1) {
+        if (n <= 0) return
+        runCatching {
+            c.db.transaction {
+                val s = c.settings
+                if (s.get(BackupReminder.LAST_EXPORT_KEY) == null && s.get(BackupReminder.SINCE_KEY) == null) {
+                    s.put(BackupReminder.SINCE_KEY, today().toString())
+                }
+                s.put(BackupReminder.CHANGES_KEY, BackupReminder.bumped(s.get(BackupReminder.CHANGES_KEY), n))
+            }
+        }
+    }
+
+    /** A backup was saved: the reminder starts again from today. Call on the writer. */
+    private fun noteExport() {
+        runCatching {
+            c.db.transaction {
+                c.settings.put(BackupReminder.LAST_EXPORT_KEY, today().toString())
+                c.settings.put(BackupReminder.CHANGES_KEY, "0")
+                c.settings.remove(BackupReminder.SINCE_KEY)
+                c.settings.remove(BackupReminder.DISMISSED_KEY)
+            }
+        }
+    }
+
+    /** "Not now": quiet for another [BackupReminder.DAYS] days or [BackupReminder.CHANGES] changes. */
+    fun dismissBackupReminder() = io {
+        val changes = c.settings.get(BackupReminder.CHANGES_KEY)?.toIntOrNull() ?: 0
+        c.settings.put(BackupReminder.DISMISSED_KEY, BackupReminder.dismissedValue(today(), changes))
     }
 
     // ---------- Undo ----------
@@ -352,6 +396,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                     today(), c.products,
                 )
                 if (r is SaveResult.Saved) {
+                    noteChanges(r.count)
                     _cheer.value = Cheer(
                         ++cheerSeq,
                         if (r.count == 1) "Added 1 item. Tap it to change the use-by." else "Added ${r.count} items. Tap one to change the use-by.",
@@ -386,6 +431,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch(writer) {
             _backup.value = try {
                 c.backup.export({ sink.open() }, nowIso(), withPhotos)
+                noteExport()
                 BackupUi.Message(
                     if (withPhotos) "Backup saved. Keep it somewhere safe, like Google Drive."
                     else "Backup saved without photos. Items will show their product picture or emoji when restored.",
@@ -433,6 +479,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
             _backup.value = try {
                 val (s, safety) = c.backup.import(review.contents, mode, nowIso())
                 if (s.photosAdded > 0) shrinkOldPhotos(force = true) // photos from older backups may be big
+                noteChanges()
                 val added = "${s.stockAdded} ${if (s.stockAdded == 1) "item" else "items"}"
                 BackupUi.Message(
                     when (mode) {
@@ -501,6 +548,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                     }
                 }
                 deletePhotoIfUnused(oldPhoto) // only after the change is committed
+                noteChanges()
             } catch (e: IllegalArgumentException) {
                 cheer("Couldn't save: ${e.message}") // repository check; nothing was changed
             } finally {

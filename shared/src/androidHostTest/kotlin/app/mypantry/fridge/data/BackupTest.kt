@@ -355,6 +355,13 @@ class BackupTest {
         assertFalse(opened) // the file isn't even opened
     }
 
+    @Test fun backupReminderStateStaysOnThePhone() {
+        val a = Phone().apply { fill() }
+        app.mypantry.fridge.domain.BackupReminder.KEYS.forEach { a.settings.put(it, "2026-11-01") }
+        val keys = a.parseOk(a.backup.exportZip(now)).file.settings.map { it.key }.toSet()
+        assertTrue(keys.none { it in app.mypantry.fridge.domain.BackupReminder.KEYS }, keys.toString())
+    }
+
     @Test fun exportWithoutPhotosKeepsAllDataAndRestores() {
         val a = Phone().apply { fill() }
         a.photos.sizes["/photos/own.jpg"] = BackupLimits.MAX_PHOTO_BYTES + 1

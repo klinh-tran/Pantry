@@ -78,6 +78,7 @@ fun SearchStamp(query: String, entries: List<PantryEntry>) {
 fun PantryScreen(
     entries: List<PantryEntry>, view: PantryView?, today: LocalDate, query: String, onQuery: (String) -> Unit,
     onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit,
+    showBackupReminder: Boolean = false, onBackUp: () -> Unit = {}, onDismissReminder: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -87,6 +88,7 @@ fun PantryScreen(
                 trailingIcon = if (query.isNotEmpty()) ({ TextButton(onClick = { onQuery("") }) { Text("Clear") } }) else null,
             )
             SearchStamp(query, entries)
+            if (showBackupReminder && query.isEmpty()) BackupReminderCard(onBackUp, onDismissReminder)
         }
         if (entries.isEmpty()) {
             EmptyMessage("Your pantry is empty.\nTap + Add to put something in.")

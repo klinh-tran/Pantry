@@ -87,6 +87,7 @@ fun App(container: AppContainer) {
     val poofingId by vm.poofingId.collectAsStateWithLifecycle()
     val cheer by vm.cheer.collectAsStateWithLifecycle()
     val undo by vm.undo.collectAsStateWithLifecycle()
+    val backupReminder by vm.backupReminder.collectAsStateWithLifecycle()
     val streak by vm.streak.collectAsStateWithLifecycle()
     var adding by rememberSaveable { mutableStateOf(false) }
     val backup by vm.backup.collectAsStateWithLifecycle()
@@ -169,7 +170,11 @@ fun App(container: AppContainer) {
                             )
                         },
                     )
-                    tab == 0 -> PantryScreen(entries, pantryView, today, query, { query = it }, onEdit, onDelta)
+                    tab == 0 -> PantryScreen(
+                        entries, pantryView, today, query, { query = it }, onEdit, onDelta,
+                        showBackupReminder = backupReminder, onBackUp = { showSettings = true },
+                        onDismissReminder = vm::dismissBackupReminder,
+                    )
                     tab == 1 -> EatSoonScreen(entries, today, onEdit, onDelta)
                     else -> {
                         // Collected only while this tab shows, so the matching only runs when needed.
