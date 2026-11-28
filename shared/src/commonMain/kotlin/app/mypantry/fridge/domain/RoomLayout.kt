@@ -59,6 +59,26 @@ object RoomGeometry {
         return Rect(z.x0 + (index % z.perShelf) * SLOT_W, z.shelfTops[index / z.perShelf], SLOT_W, SLOT_H)
     }
 
+    /** Which edge of a zone a door is hinged on (a drawer: its front, at the bottom). */
+    enum class Edge { Left, Right, Bottom }
+
+    /**
+     * Where a tap closes an open door: invisible, bigger than the drawn hinge edge, using every bit
+     * of free space next to it (out to the room's edge or the next door), never over a tile's slot.
+     * The freezer drawer's front has the empty floor below it, so it is at least 48 dp tall down to
+     * scale 0.41. The side hinges sit in gaps of 4 to 44 px between the slots and the room edge, so
+     * they are as wide as those gaps allow; TalkBack's "Close …" buttons are the accessible way.
+     */
+    val closeAreas: Map<Pair<Zone, Edge>, Rect> = mapOf(
+        (Zone.Cupboard to Edge.Left) to Rect(0f, 76f, 22f, 176f), // room edge … first slot (22)
+        (Zone.Cupboard to Edge.Right) to Rect(346f, 76f, 44f, 176f), // last slot (346) … room edge
+        (Zone.Fridge to Edge.Left) to Rect(0f, 262f, 24f, 286f), // room edge … first slot (24)
+        (Zone.Fridge to Edge.Right) to Rect(186f, 262f, 20f, 286f), // last slot (186) … under-counter door (206)
+        (Zone.Freezer to Edge.Bottom) to Rect(14f, 726f, 182f, 118f), // below the bottom shelf's slots, down to the floor
+        (Zone.UnderCounter to Edge.Left) to Rect(206f, 462f, 4f, 140f), // its door edge … first slot (210)
+        (Zone.UnderCounter to Edge.Right) to Rect(372f, 462f, 18f, 140f), // last slot (372) … room edge
+    )
+
     /** Every slot in the room (for the no-overlap check). */
     fun allSlots(): List<Pair<Zone, Rect>> = zones.flatMap { z -> (0 until z.capacity).map { z.zone to slot(z.zone, it) } }
 

@@ -172,12 +172,14 @@ private enum class Hinge { Left, Right, Bottom }
 
 /** One door (or drawer) of a zone, at the demo's position; [knobX] places the knob or handle. */
 private data class Door(val zone: Zone, val kind: DoorKind, val r: Rect, val hinge: Hinge, val shape: Shape, val knobX: Float = 0f) {
-    /** The strip that closes an open door: its hinge edge (the drawer's front). */
-    val closeStrip: Rect get() = when (hinge) {
-        Hinge.Bottom -> Rect(r.x, r.bottom - 36f, r.w, 36f)
-        Hinge.Right -> Rect(r.right - 34f, r.y, 34f, r.h)
-        Hinge.Left -> Rect(r.x, r.y, 34f, r.h)
-    }
+    /** Where a tap closes this open door: its hinge edge (the drawer's front), enlarged ([RoomGeometry.closeAreas]). */
+    val closeStrip: Rect get() = RoomGeometry.closeAreas.getValue(
+        zone to when (hinge) {
+            Hinge.Bottom -> RoomGeometry.Edge.Bottom
+            Hinge.Right -> RoomGeometry.Edge.Right
+            Hinge.Left -> RoomGeometry.Edge.Left
+        },
+    )
 }
 
 private val doors = listOf(

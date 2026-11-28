@@ -295,4 +295,22 @@ class RoomLayoutTest {
         assertEquals("Couldn't move Milk. Try again.", app.mypantry.fridge.ui.moveFailedText("Milk"))
         assertEquals("Couldn't move it. Try again.", app.mypantry.fridge.ui.moveFailedText(" "))
     }
+
+    @Test fun doorCloseAreasNeverOverlapTilesOrEachOther() {
+        val slots = RoomGeometry.allSlots()
+        val areas = RoomGeometry.closeAreas.entries.toList()
+        assertEquals(7, areas.size) // 2 cupboard doors, 2 fridge doors, the drawer, 2 under-counter doors
+        areas.forEach { (door, a) ->
+            slots.forEach { (zone, slot) -> assertFalse(a.overlaps(slot), "$door close area $a overlaps a $zone slot $slot") }
+            assertTrue(a.x >= 0f && a.y >= 0f && a.right <= RoomGeometry.WIDTH && a.bottom <= RoomGeometry.HEIGHT, "$door $a outside")
+            val z = RoomGeometry.spec(door.first).area
+            val touching = RoomGeometry.Rect(z.x - 1f, z.y - 1f, z.w + 2f, z.h + 2f) // overlapping or touching its zone
+            assertTrue(a.overlaps(touching), "$door $a is not at its zone")
+        }
+        for (i in areas.indices) for (j in i + 1 until areas.size) {
+            assertFalse(areas[i].value.overlaps(areas[j].value), "${areas[i].key} and ${areas[j].key} overlap")
+        }
+        // The drawer front is at least 48 dp tall even when the room is shown at 0.41x.
+        assertTrue(RoomGeometry.closeAreas.getValue(Zone.Freezer to RoomGeometry.Edge.Bottom).h * 0.41f >= 48f)
+    }
 }
