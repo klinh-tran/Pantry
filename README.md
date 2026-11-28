@@ -7,12 +7,18 @@ Free to run: no accounts, no subscriptions, no backend, no analytics.
 ## Features
 
 - **Pantry**: items grouped by category in supermarket order, shown as one scrolling list or as book-style pages. Each card has a picture, name, brand and flavour, a count with −/+ steppers and a use-by chip.
+- **Kitchen room** (new in 2.0): a third Pantry view that draws your kitchen: a wall cupboard, a fridge-freezer, a counter, an under-counter cupboard and a shopping bag for new shopping. Tap a door to open it, then drag food onto any shelf. A green glow shows where something usually goes, and the app remembers where you keep each product. **Put away** sends everything to its place, **Reset room** goes back to the suggested places, and every move can be undone. Without dragging, use **Move to…** in the item sheet or the TalkBack actions. Pinch or use the button for full screen.
 - **Eat soon**: everything sorted by use-by date, most urgent first.
 - **Ideas**: meal ideas from what you have, using built-in recipes on the phone. No AI service.
 - **Add items** by name, barcode scan, photo of the label or a receipt / self-checkout photo. Nothing is saved until you review and confirm it, and every field is editable.
 - **Search** tells you "You have N! Don't buy" when you already have something.
 - **Themes**: Classic fridge plus festival themes (Christmas, Tết, Mid-Autumn, Halloween, Bonfire Night, Easter), chosen automatically by date or by hand. Optional falling effects. Reduced-motion settings are respected.
 - **Backup**: export everything (with photos) to one .zip file, and import it again by merging or replacing.
+
+## Versions
+
+- **v1.0** (tag `v1.0.0`, branch `main`): list and pages views.
+- **v2.0** (branch `v2-room-mode`): adds the Kitchen room view. Upgrading keeps all your items; each one is put in its suggested place the first time the app opens. A v2.0 backup can't be opened by v1.0.
 
 ## Building
 
