@@ -77,6 +77,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.material3.AlertDialog
@@ -137,7 +145,9 @@ private object Kitchen {
     val BagTop = Color(0xFFB58A55)
     val Floor = Color(0xFFD2AF80)
     val Alert = Color(0xFFD9694F)
-    val Steel = Brush.linearGradient(listOf(Color(0xFF4A525A), Color(0xFF2A2F34)), start = Offset.Zero, end = Offset(0.94f * 200, 0.34f * 200))
+    val SteelColors = listOf(Color(0xFF4A525A), Color(0xFF2A2F34))
+    val OutlinedPill = Color(0xFFFBF5EC)
+    val Shadow = Color(0xFF3A2F26)
     val Handle = listOf(Color(0xFF7F878D), Color(0xFFE8ECEF), Color(0xFF7F878D))
     val Label = Color(0xFFFFFAF0).copy(alpha = 0.92f)
     val HomeGlow = Color(0xFF4C8C5A)
@@ -175,6 +185,22 @@ private val doors = listOf(
 /** Zones with doors; the counter and bag are open. Like the demo, the fridge starts open. */
 private val doorZones = listOf(Zone.Cupboard, Zone.Fridge, Zone.Freezer, Zone.UnderCounter)
 
+/** Door hinge time (ROOM_SPEC: ~0.2 s) with the demo's curve, cubic-bezier(.3,.7,.3,1). */
+private const val DOOR_MS = 200
+private val DoorEasing = CubicBezierEasing(0.3f, 0.7f, 0.3f, 1f)
+/** CSS "ease", the demo's tile slide. */
+private val CssEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+
+/** A CSS linear-gradient([degrees]) over a [w] x [h] box: 0 = up, 90 = right, the line through the centre. */
+internal fun cssGradient(degrees: Float, colors: List<Color>, w: Float, h: Float): Brush {
+    val a = degrees * kotlin.math.PI.toFloat() / 180f
+    val dx = kotlin.math.sin(a)
+    val dy = -kotlin.math.cos(a)
+    val half = (kotlin.math.abs(w * dx) + kotlin.math.abs(h * dy)) / 2
+    val c = Offset(w / 2, h / 2)
+    return Brush.linearGradient(colors, start = c - Offset(dx, dy) * half, end = c + Offset(dx, dy) * half)
+}
+
 /** Long press before a tile lifts without moving (ms). */
 private const val HOLD_MS = 300L
 
@@ -191,7 +217,10 @@ private class RoomDrag {
     /** Dropped, waiting for the database: hidden in its old slot so it doesn't flash back. */
     var settlingId by mutableStateOf<Long?>(null)
     fun hoverZone(): Zone? = if (tile == null) null else zoneAt(pos.x, pos.y)
-    fun hides(id: Long) = tile?.entry?.stock?.id == id || settlingId == id
+    /** The last dropped item and where its ghost was let go (top left): it slides from there to its new slot. */
+    var droppedId by mutableStateOf<Long?>(null)
+    var dropFrom: Offset? = null
+    fun hides(id: Long) = tile?.entry?.stock?.id == id || settlingId == id || droppedId == id
 }
 
 /** What a finger landed on, in the room's own gesture handling (tiles, "+N" and close strips have no clickable). */
@@ -216,6 +245,7 @@ fun RoomScreen(
     modifier: Modifier = Modifier,
 ) {
     var confirmReset by rememberSaveable { mutableStateOf(false) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
     val layout = remember(entries, today) { roomLayout(entries, today) }
     var open by rememberSaveable { mutableStateOf(listOf(Zone.Fridge.stored)) }
     var sheetZone by rememberSaveable { mutableStateOf<String?>(null) }
@@ -229,7 +259,7 @@ fun RoomScreen(
     }
     // A dropped item shows again once the room has its new place (or after a moment, if nothing changed).
     LaunchedEffect(layout) { drag.settlingId = null }
-    LaunchedEffect(drag.settlingId) { if (drag.settlingId != null) { delay(800); drag.settlingId = null } }
+    LaunchedEffect(drag.settlingId) { if (drag.settlingId != null) { delay(800); drag.settlingId = null; drag.droppedId = null } }
 
     Column(modifier.fillMaxSize()) {
         if (!fullScreen) {
@@ -248,7 +278,7 @@ fun RoomScreen(
             val bar = subcompose("bar") {
                 RoomBar(
                     onPutAway = { open = doorZones.map { it.stored }; onPutAway() }, onAdd = onAdd,
-                    onReset = { confirmReset = true },
+                    onReset = { confirmReset = true }, onHelp = { showHelp = true },
                 )
             }.map { it.measure(Constraints(maxWidth = w)) }
             val barH = bar.maxOfOrNull { it.height } ?: 0
@@ -267,10 +297,10 @@ fun RoomScreen(
                         )
                     }
                     // Controls at real size on top of the room: always 48 dp, whatever the room's scale.
-                    FullScreenButton(fullScreen, onToggleFullScreen, Modifier.align(Alignment.TopEnd).padding(4.dp))
+                    FullScreenButton(fullScreen, onToggleFullScreen, Modifier.align(Alignment.TopEnd).padding(top = if (fullScreen) 10.dp else 6.dp, end = 8.dp))
                 }
             }.map { it.measure(Constraints.fixed(roomW, roomH)) }
-            val coach = if (coachSeen == false) subcompose("coach") { CoachCard(onCoachDone, Modifier.fillMaxSize()) }
+            val coach = if (coachSeen == false || showHelp) subcompose("coach") { CoachCard({ showHelp = false; onCoachDone() }, Modifier.fillMaxSize()) }
                 .map { it.measure(Constraints.fixed(w, h)) } else emptyList()
             layout(w, h) {
                 room.forEach { it.place((w - roomW) / 2, 0) }
@@ -336,7 +366,7 @@ private fun Room(
         }
         layout.tiles.forEach { t ->
             key(t.entry.stock.id) {
-                ItemTile(t, hiddenBehindDoor = t.zone in doorZones && !isOpen(t.zone), drag, onEdit, onMove)
+                ItemTile(t, hiddenBehindDoor = t.zone in doorZones && !isOpen(t.zone), drag, animate, onEdit, onMove)
             }
         }
         layout.overflows.forEach { o ->
@@ -418,7 +448,12 @@ private suspend fun PointerInputScope.roomGestures(drag: RoomDrag, scale: Float,
                         val p = design(end.position)
                         val t = drag.tile
                         val zone = zoneAt(p.x, p.y)
-                        if (t != null && zone != null && !(zone == t.zone && t.slot.contains(p.x, p.y))) { drag.settlingId = t.entry.stock.id; input().onMove(t.entry, zone, p.x, p.y) }
+                        if (t != null && zone != null && !(zone == t.zone && t.slot.contains(p.x, p.y))) {
+                            drag.settlingId = t.entry.stock.id
+                            drag.dropFrom = p - drag.grab
+                            drag.droppedId = t.entry.stock.id
+                            input().onMove(t.entry, zone, p.x, p.y)
+                        }
                         drag.tile = null
                         lifted = false
                         end.consume()
@@ -474,6 +509,7 @@ private fun Furniture(bagCount: Int) {
             while (y < size.height) { drawRect(Kitchen.TileLine, Offset(0f, y), androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx())); y += step }
         },
     )
+    Box(Modifier.at(206f, 361f, 170f, 9f).blur(2.dp, BlurredEdgeTreatment.Unbounded).fill(Kitchen.Shadow.copy(alpha = 0.2f), 3.dp))
     Box(Modifier.at(206f, 360f, 170f, 8f).fill(Kitchen.Worktop, 3.dp))
     Box(Modifier.at(202f, 446f, 178f, 16f).fill(Kitchen.Worktop, 5.dp)) {
         Box(Modifier.fillMaxWidth().height(4.dp).background(Kitchen.WorktopEdge, RoundedCornerShape(5.dp, 5.dp, 0.dp, 0.dp)))
@@ -492,17 +528,18 @@ private fun Furniture(bagCount: Int) {
     Box(Modifier.at(0f, 782f, 390f, 62f).background(Kitchen.Floor))
     if (bagCount > 0) {
         Box(
-            Modifier.at(354f, 632f, 24f, 24f).background(Kitchen.Alert, CircleShape).border(2.dp, Color.White, CircleShape)
+            Modifier.at(354f, 632f, 28f, 28f).background(Kitchen.Alert, CircleShape).border(2.dp, Color.White, CircleShape)
                 .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
-        ) { Text("$bagCount", color = Color.White, fontSize = iconTextSize(12.dp), fontWeight = FontWeight.ExtraBold) }
+        ) { Text("$bagCount", color = Color.White, fontSize = iconTextSize(12.dp), lineHeight = iconTextSize(24.dp), fontWeight = FontWeight.ExtraBold) }
     }
 }
 
 /** A door, squashed towards its hinge when open (~0.2 s; at once with reduced motion). */
 @Composable
 private fun DoorView(d: Door, open: Boolean, animate: Boolean, layout: RoomLayout, onToggle: (Zone) -> Unit, modifier: Modifier) {
-    val p by animateFloatAsState(if (open) 1f else 0f, if (animate) tween(200) else snap(), label = "door")
+    val p by animateFloatAsState(if (open) 1f else 0f, if (animate) tween(DOOR_MS, easing = DoorEasing) else snap(), label = "door")
+    val face by animateFloatAsState(if (open) 0f else 1f, if (animate) tween(DOOR_MS / 2) else snap(), label = "doorFace")
     val squash = 1f - p * (1f - d.kind.squash)
     val first = doors.first { it.zone == d.zone } == d
     val label = "Open ${d.zone.title}"
@@ -517,7 +554,13 @@ private fun DoorView(d: Door, open: Boolean, animate: Boolean, layout: RoomLayou
                 if (d.hinge == Hinge.Bottom) scaleY = squash else scaleX = squash
             }
             .clip(d.shape)
-            .then(if (d.kind == DoorKind.Wood) Modifier.background(Kitchen.Wood) else if (d.kind == DoorKind.White) Modifier.background(Kitchen.White) else Modifier.background(Kitchen.Steel))
+            .then(
+                when (d.kind) {
+                    DoorKind.Wood -> Modifier.background(Kitchen.Wood)
+                    DoorKind.White -> Modifier.background(Kitchen.White)
+                    else -> Modifier.drawBehind { drawRect(cssGradient(160f, Kitchen.SteelColors, size.width, size.height)) }
+                },
+            )
             .border(1.dp, Color.White.copy(alpha = 0.12f), d.shape)
             .then(
                 // Both halves open the zone; only the first is announced, so TalkBack says it once.
@@ -526,7 +569,7 @@ private fun DoorView(d: Door, open: Boolean, animate: Boolean, layout: RoomLayou
                 else Modifier.clickable { onToggle(d.zone) }.clearAndSetSemantics {},
             ),
     ) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - p }) { DoorFace(d, layout) }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = face }) { DoorFace(d, layout) }
     }
 }
 
@@ -557,14 +600,14 @@ private fun FridgeDisplay(layout: RoomLayout, modifier: Modifier) {
     val soon = layout.soon
     Box(modifier.background(Color(0xFF0E1215), RoundedCornerShape(9.dp)).border(1.dp, Color(0xFF3A4248), RoundedCornerShape(9.dp))) {
         Column(Modifier.offset(6.dp, 8.dp).size(65.dp, 86.dp).background(Color(0xFF1D2A33), RoundedCornerShape(7.dp)).padding(start = 4.dp, top = 3.dp)) {
-            Text("Inside", color = Color(0xFF9FD8F0), fontSize = iconTextSize(11.dp), fontWeight = FontWeight.Bold)
+            Text("Inside", color = Color(0xFF9FD8F0), fontSize = iconTextSize(11.dp), lineHeight = iconTextSize(13.dp), fontWeight = FontWeight.Bold)
             inside.chunked(3).forEach { row ->
-                Row { row.forEach { t -> FoodPicture(t.entry, 19.dp, photos = false) } }
+                Row(Modifier.padding(top = 2.dp)) { row.forEach { t -> FoodPicture(t.entry, 19.dp, photos = false, shadow = false) } }
             }
         }
         Column(Modifier.offset(6.dp, 102.dp).size(65.dp, 58.dp).background(Color(0xFF33231F), RoundedCornerShape(7.dp)).padding(start = 6.dp, top = 3.dp)) {
-            Text("Eat soon", color = Color(0xFFFFB59E), fontSize = iconTextSize(11.dp), fontWeight = FontWeight.Bold)
-            Text("$soon", color = Color.White, fontSize = iconTextSize(24.dp), fontWeight = FontWeight.ExtraBold)
+            Text("Eat soon", color = Color(0xFFFFB59E), fontSize = iconTextSize(11.dp), lineHeight = iconTextSize(13.dp), fontWeight = FontWeight.Bold)
+            Text("$soon", color = Color.White, fontSize = iconTextSize(24.dp), lineHeight = iconTextSize(28.dp), fontWeight = FontWeight.ExtraBold)
         }
     }
 }
@@ -595,11 +638,22 @@ internal fun tileDescription(t: RoomTile): String = buildList {
  * drags are handled by the room. TalkBack: double tap edits, actions move it ("Move to Fridge"…).
  */
 @Composable
-private fun ItemTile(t: RoomTile, hiddenBehindDoor: Boolean, drag: RoomDrag, onEdit: (PantryEntry) -> Unit, onMove: (PantryEntry, Zone, Float?, Float?) -> Unit) {
+private fun ItemTile(
+    t: RoomTile, hiddenBehindDoor: Boolean, drag: RoomDrag, animate: Boolean,
+    onEdit: (PantryEntry) -> Unit, onMove: (PantryEntry, Zone, Float?, Float?) -> Unit,
+) {
     val desc = tileDescription(t)
     val id = t.entry.stock.id
+    val pos = remember { Animatable(Offset(t.slot.x, t.slot.y), Offset.VectorConverter) }
+    LaunchedEffect(t.slot) {
+        val target = Offset(t.slot.x, t.slot.y)
+        val from = drag.dropFrom.takeIf { drag.droppedId == id }
+        if (from != null) { pos.snapTo(from); drag.droppedId = null }
+        if (animate && pos.value != target) pos.animateTo(target, tween(200, easing = CssEase)) else pos.snapTo(target)
+    }
     Box(
-        Modifier.zIndex(1f).at(t.slot)
+        Modifier.zIndex(1f).offset { IntOffset(pos.value.x.dp.roundToPx(), pos.value.y.dp.roundToPx()) }
+            .size(RoomGeometry.SLOT_W.dp, RoomGeometry.SLOT_H.dp)
             .graphicsLayer { alpha = if (drag.hides(id)) 0f else 1f } // read while drawing: lifting redraws, no recomposition
             .then(
                 if (hiddenBehindDoor) Modifier.clearAndSetSemantics {}
@@ -622,8 +676,8 @@ private fun TileFace(t: RoomTile) {
             FoodPicture(t.entry, 46.dp, photos = true)
             Text(
                 t.entry.product.name, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                color = Kitchen.Ink, fontSize = iconTextSize(11.dp), fontWeight = FontWeight.Bold,
-                modifier = Modifier.widthIn(max = 54.dp).background(Kitchen.Label, RoundedCornerShape(7.dp)).padding(horizontal = 3.dp),
+                color = Kitchen.Ink, fontSize = iconTextSize(11.dp), lineHeight = iconTextSize(14.dp), fontWeight = FontWeight.Bold,
+                modifier = Modifier.offset(y = (-1).dp).widthIn(max = 54.dp).background(Kitchen.Label, RoundedCornerShape(7.dp)).padding(horizontal = 3.dp),
             )
         }
         if (t.soon) {
@@ -631,9 +685,9 @@ private fun TileFace(t: RoomTile) {
         }
         if (t.entry.stock.qty > 1.0) {
             Box(
-                Modifier.offset(1.dp, 0.dp).heightIn(min = 18.dp).widthIn(min = 20.dp).background(Kitchen.Ink, RoundedCornerShape(9.dp)).padding(horizontal = 5.dp),
+                Modifier.offset(1.dp, 0.dp).height(18.dp).widthIn(min = 20.dp).background(Kitchen.Ink, RoundedCornerShape(9.dp)).padding(horizontal = 5.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(formatQty(t.entry.stock.qty), color = Color.White, fontSize = iconTextSize(11.dp), fontWeight = FontWeight.ExtraBold) }
+            ) { Text(formatQty(t.entry.stock.qty), color = Color.White, fontSize = iconTextSize(11.dp), lineHeight = iconTextSize(18.dp), fontWeight = FontWeight.ExtraBold) }
         }
     }
 }
@@ -650,7 +704,7 @@ private fun DraggedTile(t: RoomTile, drag: RoomDrag, lift: Boolean) {
             if (lift) {
                 val k = up.value
                 scaleX = 1f + 0.15f * k; scaleY = 1f + 0.15f * k
-                rotationZ = -4f * k
+                rotationZ = -3f * k
                 shadowElevation = 10.dp.toPx() * k
                 shape = RoundedCornerShape(12.dp); clip = false
             }
@@ -663,12 +717,14 @@ private fun DraggedTile(t: RoomTile, drag: RoomDrag, lift: Boolean) {
 private fun Glow(zone: Zone, line: Color, fill: Color) {
     val r = RoomGeometry.spec(zone).area
     Box(
-        Modifier.zIndex(4f).at(r).clearAndSetSemantics {}.drawBehind {
+        Modifier.zIndex(0.7f).at(r).clearAndSetSemantics {}.drawBehind {
             val radius = CornerRadius(14.dp.toPx())
+            val w = 3.dp.toPx()
             drawRoundRect(fill, cornerRadius = radius)
             drawRoundRect(
-                line, cornerRadius = radius,
-                style = Stroke(3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 6.dp.toPx()))),
+                line, topLeft = Offset(w / 2, w / 2), size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+                cornerRadius = CornerRadius(14.dp.toPx() - w / 2),
+                style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3 * w, 2 * w))),
             )
         },
     )
@@ -679,20 +735,30 @@ private fun Glow(zone: Zone, line: Color, fill: Color) {
  * a drawn food picture matched by name, else the category emoji. A failed image load falls through.
  */
 @Composable
-private fun FoodPicture(e: PantryEntry, size: Dp, photos: Boolean) {
+private fun FoodPicture(e: PantryEntry, size: Dp, photos: Boolean, shadow: Boolean = true) {
     var failed by remember(e.product.officialImageUrl, e.stock.userPhotoPath) { mutableStateOf(setOf<String>()) }
     val model = if (photos) {
         imageOrder(e.product.officialImageUrl, e.stock.userPhotoPath, e.stock.showOwnPhoto).firstOrNull { it !in failed }
     } else null
     val icon = remember(e.product.name) { foodIconFor(e.product.name) }
     when {
-        model != null -> AsyncImage(
-            model = model, contentDescription = null, contentScale = ContentScale.Crop,
-            onError = { failed = failed + model },
-            modifier = Modifier.padding(bottom = 2.dp).size(size - 2.dp).clip(RoundedCornerShape(10.dp))
-                .border(2.dp, Color.White, RoundedCornerShape(10.dp)),
-        )
-        icon != null -> Image(rememberVectorPainter(RoomArt.icon(icon)), contentDescription = null, modifier = Modifier.size(size))
+        model != null -> Box(Modifier.padding(bottom = 2.dp).size(size - 2.dp)) {
+            if (shadow) Box(Modifier.offset(y = 3.dp).matchParentSize().blur(3.dp, BlurredEdgeTreatment.Unbounded)
+                .background(Kitchen.Shadow.copy(alpha = 0.3f), RoundedCornerShape(10.dp)))
+            AsyncImage(
+                model = model, contentDescription = null, contentScale = ContentScale.Crop,
+                onError = { failed = failed + model },
+                modifier = Modifier.matchParentSize().clip(RoundedCornerShape(10.dp)).border(2.dp, Color.White, RoundedCornerShape(10.dp)),
+            )
+        }
+        icon != null -> Box(Modifier.size(size)) {
+            val painter = rememberVectorPainter(RoomArt.icon(icon))
+            if (shadow) Image(
+                painter, contentDescription = null, colorFilter = ColorFilter.tint(Kitchen.Shadow.copy(alpha = 0.3f)),
+                modifier = Modifier.matchParentSize().offset(y = 3.dp).blur(2.dp, BlurredEdgeTreatment.Unbounded),
+            )
+            Image(painter, contentDescription = null, modifier = Modifier.matchParentSize())
+        }
         else -> Box(
             Modifier.size(size).padding(size / 10).background(Color.White.copy(alpha = 0.6f), CircleShape),
             contentAlignment = Alignment.Center,
@@ -729,7 +795,8 @@ private fun strokeIcon(d: String) = ImageVector.Builder("fs", 24.dp, 24.dp, 24f,
 private fun FullScreenButton(fullScreen: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val label = if (fullScreen) "Exit full screen" else "Full screen"
     Box(
-        modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.88f))
+        modifier.size(48.dp).shadow(4.dp, CircleShape, ambientColor = Color(0x402B2A33), spotColor = Color(0x402B2A33))
+            .clip(CircleShape).background(Color.White.copy(alpha = 0.88f))
             .clickable(onClickLabel = label, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Image(rememberVectorPainter(if (fullScreen) shrinkIcon else expandIcon), contentDescription = null, modifier = Modifier.size(22.dp)) }
@@ -740,12 +807,12 @@ private fun FullScreenButton(fullScreen: Boolean, onClick: () -> Unit, modifier:
  * list's floating button is hidden in room mode). Wraps onto another row when they don't fit ([packRows]).
  */
 @Composable
-private fun RoomBar(onPutAway: () -> Unit, onAdd: () -> Unit, onReset: () -> Unit, modifier: Modifier = Modifier) {
+private fun RoomBar(onPutAway: () -> Unit, onAdd: () -> Unit, onReset: () -> Unit, onHelp: () -> Unit, modifier: Modifier = Modifier) {
     Layout(
         content = {
             Pill("Put away", dark = false, onPutAway)
             Pill("+ Add", dark = true, onAdd)
-            MoreMenu(onReset)
+            MoreMenu(onReset, onHelp)
         },
         modifier = modifier,
     ) { ms, c ->
@@ -769,16 +836,17 @@ private fun RoomBar(onPutAway: () -> Unit, onAdd: () -> Unit, onReset: () -> Uni
 
 /** The more-options button: a menu with "Reset room" (which asks first). */
 @Composable
-private fun MoreMenu(onReset: () -> Unit) {
+private fun MoreMenu(onReset: () -> Unit, onHelp: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     Box {
         Box(
-            Modifier.size(48.dp).clip(CircleShape).background(Color.White).border(2.dp, Kitchen.Ink, CircleShape)
+            Modifier.size(48.dp).clip(CircleShape).background(Kitchen.OutlinedPill).border(2.dp, Kitchen.Ink, CircleShape)
                 .clickable(onClickLabel = "Open menu", role = Role.Button) { open = true }
                 .semantics { contentDescription = "More options" },
             contentAlignment = Alignment.Center,
         ) { Text("\u22EF", color = Kitchen.Ink, fontWeight = FontWeight.ExtraBold, fontSize = iconTextSize(22.dp), modifier = Modifier.clearAndSetSemantics {}) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("How it works") }, onClick = { open = false; onHelp() }, modifier = Modifier.heightIn(min = 48.dp))
             DropdownMenuItem(text = { Text("Reset room") }, onClick = { open = false; onReset() }, modifier = Modifier.heightIn(min = 48.dp))
         }
     }
@@ -788,10 +856,10 @@ private fun MoreMenu(onReset: () -> Unit) {
 private fun Pill(text: String, dark: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     Box(
-        Modifier.heightIn(min = 48.dp).clip(shape).background(if (dark) Kitchen.Ink else Color.White)
-            .border(2.dp, Kitchen.Ink, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp),
+        Modifier.heightIn(min = 48.dp).clip(shape).background(if (dark) Kitchen.Ink else Kitchen.OutlinedPill)
+            .border(2.dp, Kitchen.Ink, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = if (dark) Color.White else Kitchen.Ink, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge) }
+    ) { Text(text, color = if (dark) Color.White else Kitchen.Ink, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp) }
 }
 
 /** First visit: "Your kitchen", shown once ([ROOM_COACH_KEY]); blocks the room until "Got it". */
@@ -804,19 +872,19 @@ private fun CoachCard(onDone: () -> Unit, modifier: Modifier) {
     ) {
         Column(
             Modifier.padding(16.dp).widthIn(max = 300.dp).background(Color.White, RoundedCornerShape(22.dp))
-                .verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .verticalScroll(rememberScrollState()).padding(start = 22.dp, top = 22.dp, end = 22.dp, bottom = 20.dp),
         ) {
-            Text("Your kitchen", color = Kitchen.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
+            Text("Your kitchen", color = Kitchen.Ink, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.semantics { heading() })
-            listOf("Tap a door to open it.", "Drag food onto any shelf.", "A green glow shows where it usually goes.").forEach {
-                Text("•  $it", color = Kitchen.Ink, style = MaterialTheme.typography.bodyLarge)
+            listOf("Tap a door to open it.", "Drag food onto any shelf.", "A green glow shows where it usually goes.").forEachIndexed { i, line ->
+                Text(line, color = Kitchen.Ink, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = if (i == 0) 12.dp else 8.dp))
             }
             Box(
-                Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                     .background(Kitchen.Ink).clickable(role = Role.Button, onClick = onDone),
                 contentAlignment = Alignment.Center,
-            ) { Text("Got it", color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge) }
+            ) { Text("Got it", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp) }
         }
     }
 }

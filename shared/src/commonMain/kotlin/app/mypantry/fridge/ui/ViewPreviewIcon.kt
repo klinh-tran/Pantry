@@ -2,78 +2,64 @@ package app.mypantry.fridge.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import app.mypantry.fridge.domain.PantryView
 
 /**
- * A tiny drawn phone showing each Pantry view, the same style for all three: a rounded frame,
- * flat shapes on a 40 x 56 grid. Decorative (the option's title says what it is).
+ * The small picture beside each Pantry view option, as in the demo (docs/demo/room/Main.dc.html
+ * Settings): 64 x 72, flat shapes. Decorative (the option's title says what it is).
  */
 @Composable
 fun ViewPreviewIcon(view: PantryView, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    val frame = cs.outline
-    val accent = cs.primary
-    val soft = cs.primaryContainer
-    val line = cs.outlineVariant
-    Canvas(modifier.size(40.dp, 56.dp).clearAndSetSemantics {}) {
-        val u = size.width / 40f
-        fun box(x: Float, y: Float, w: Float, h: Float, c: Color, r: Float = 2f) =
-            drawRoundRect(c, Offset(x * u, y * u), Size(w * u, h * u), CornerRadius(r * u))
-        drawRoundRect(Color.White, Offset(u, u), Size(38 * u, 54 * u), CornerRadius(7 * u))
+    Canvas(modifier.size(64.dp, 72.dp).clearAndSetSemantics {}) {
+        val u = size.width / 64f
         when (view) {
             PantryView.Scroll -> {
-                // Stacked cards, the last one cut off: a list to scroll.
-                listOf(7f, 19f, 31f, 43f).forEach { y ->
-                    box(6f, y, 28f, if (y == 43f) 7f else 9f, soft)
-                    box(8f, y + 2f, 5f, 5f, accent, 1.5f)
-                    box(15f, y + 3.5f, 14f, 2f, line, 1f)
-                }
+                box(0f, 0f, 64f, 72f, Color(0xFFF4EDE2), 12f, u)
+                listOf(8f, 28f, 48f).forEach { y -> box(8f, y, 48f, 14f, Color(0xFFCDBFAE), 5f, u) }
             }
             PantryView.Pages -> {
-                // A page with a turned corner, and the dots under it.
-                box(6f, 7f, 28f, 36f, soft, 3f)
-                drawPath(
-                    androidx.compose.ui.graphics.Path().apply {
-                        moveTo(34f * u, 33f * u); lineTo(34f * u, 43f * u); lineTo(24f * u, 43f * u); close()
-                    },
-                    accent.copy(alpha = 0.55f),
-                )
-                box(10f, 12f, 8f, 8f, accent, 2f)
-                listOf(24f, 28f, 32f).forEach { y -> box(10f, y, 18f, 2f, line, 1f) }
-                listOf(14f, 20f, 26f).forEachIndexed { i, x ->
-                    drawCircle(if (i == 0) accent else line, 1.8f * u, Offset(x * u, 49f * u))
-                }
+                page(8f, 6f, Color(0xFFEADCC8), u)
+                page(2f, 2f, Color(0xFFFFFDF8), u)
+                val front = pagePath(2f, 2f, u)
+                clipPath(front) { drawRect(Color(0xFFF0E4D6), Offset(2f * u, 2f * u), Size(7f * u, 62f * u)) } // inset 5 px inside the 2 px border
+                drawPath(pagePath(3f, 3f, u, 50f, 60f), Color(0xFFEADCC8), style = Stroke(2f * u))
             }
             PantryView.Room -> {
-                // The kitchen: wall cupboard, fridge-freezer, counter with a shelf, floor.
-                box(4f, 4f, 32f, 48f, Color(0xFFF3E4CF), 5f)
-                box(6f, 7f, 28f, 10f, Color(0xFFC79B66), 2f)
-                box(19.5f, 7f, 1f, 10f, Color(0xFFB98F5E), 0f)
-                box(6f, 19f, 13f, 28f, Color(0xFF2A2F34), 3f)
-                box(7.5f, 20.5f, 10f, 14f, Color(0xFFF4FAFB), 1.5f)
-                box(7.5f, 36f, 10f, 9.5f, Color(0xFFDCEBF6), 1.5f)
-                box(21f, 26f, 13f, 2f, Color(0xFFC79A63), 1f)
-                drawCircle(Color(0xFFF2CF4A), 2.2f * u, Offset(25f * u, 23.6f * u))
-                box(21f, 33f, 13f, 2f, Color(0xFFC79A63), 1f)
-                box(21.5f, 35f, 12f, 12f, Color(0xFFECE8DF), 1f)
-                box(4f, 47f, 32f, 5f, Color(0xFFD2AF80), 0f)
-                drawCircle(Color(0xFFD9694F), 1.6f * u, Offset(12.5f * u, 27f * u))
+                box(0f, 0f, 64f, 72f, Color(0xFFF3E4CF), 12f, u)
+                box(8f, 8f, 48f, 20f, Color(0xFFC9A77C), 5f, u) // wall cupboard
+                box(8f, 34f, 21f, 22f, Color(0xFFC9A77C), 5f, u) // fridge: border…
+                box(10f, 36f, 17f, 18f, Color(0xFFE9F2F6), 3f, u) // …and inside
+                box(35f, 34f, 21f, 22f, Color(0xFFE4CDA8), 5f, u) // counter
             }
         }
-        frame(frame, u)
     }
 }
 
-private fun DrawScope.frame(c: Color, u: Float) =
-    drawRoundRect(c, Offset(u, u), Size(38 * u, 54 * u), CornerRadius(7 * u), style = Stroke(2 * u))
+private fun DrawScope.box(x: Float, y: Float, w: Float, h: Float, c: Color, r: Float, u: Float) =
+    drawRoundRect(c, Offset(x * u, y * u), Size(w * u, h * u), CornerRadius(r * u))
+
+/** A page: 52 x 62, corners 4 / 12 / 12 / 4 (spine on the left). */
+private fun pagePath(x: Float, y: Float, u: Float, w: Float = 52f, h: Float = 62f) = Path().apply {
+    addRoundRect(
+        RoundRect(
+            x * u, y * u, (x + w) * u, (y + h) * u,
+            topLeftCornerRadius = CornerRadius(4f * u), topRightCornerRadius = CornerRadius(12f * u),
+            bottomRightCornerRadius = CornerRadius(12f * u), bottomLeftCornerRadius = CornerRadius(4f * u),
+        ),
+    )
+}
+
+private fun DrawScope.page(x: Float, y: Float, c: Color, u: Float) = drawPath(pagePath(x, y, u), c)
