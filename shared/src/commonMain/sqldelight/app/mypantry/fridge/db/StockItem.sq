@@ -12,18 +12,23 @@ CREATE TABLE StockItem (
     userPhotoPath TEXT,
     note TEXT NOT NULL DEFAULT '',
     -- Photo source when there are both: 0 = Open Food Facts image (default), 1 = the user's own photo.
-    showOwnPhoto INTEGER AS Boolean NOT NULL DEFAULT 0
+    showOwnPhoto INTEGER AS Boolean NOT NULL DEFAULT 0,
+    -- Room mode (schema 4): cupboard / fridge / freezer / counter / under-counter / bag (domain/Rooms.kt Zone).
+    -- NULL = not placed yet; RoomPlacement fills it with the suggested home.
+    location TEXT,
+    -- Order on the shelves of its zone (low first, then id).
+    shelfOrder INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX StockItem_productId ON StockItem(productId);
 
 insert:
-INSERT INTO StockItem(productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO StockItem(productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto, location, shelfOrder)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 insertWithId:
-INSERT INTO StockItem(id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO StockItem(id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto, location, shelfOrder)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 update:
 UPDATE StockItem SET productId = ?, qty = ?, unit = ?, useByDays = ?, useByDate = ?, userPhotoPath = ?, note = ?, showOwnPhoto = ?
@@ -50,7 +55,8 @@ SELECT CAST(COALESCE(SUM(qty), 0) AS REAL) FROM StockItem WHERE productId = ?;
 selectAllWithProduct:
 SELECT
     s.id, s.productId, s.qty, s.unit, s.addedOn, s.useByDays, s.useByDate, s.userPhotoPath, s.note, s.showOwnPhoto,
-    p.name, p.brand, p.variant, p.barcode, p.categoryId, p.officialImageUrl,
+    s.location, s.shelfOrder,
+    p.name, p.brand, p.variant, p.barcode, p.categoryId, p.officialImageUrl, p.home,
     c.name AS categoryName, c.emoji AS categoryEmoji, c.sortOrder AS categorySortOrder
 FROM StockItem s
 JOIN Product p ON p.id = s.productId
@@ -73,6 +79,20 @@ SELECT COUNT(*) FROM StockItem WHERE userPhotoPath = ?;
 
 photoPaths:
 SELECT DISTINCT userPhotoPath FROM StockItem WHERE userPhotoPath IS NOT NULL;
+
+unplaced:
+SELECT s.id, p.name, p.variant, p.home, c.name AS categoryName
+FROM StockItem s
+JOIN Product p ON p.id = s.productId
+JOIN Category c ON c.id = p.categoryId
+WHERE s.location IS NULL
+ORDER BY s.id;
+
+nextShelfOrder:
+SELECT CAST(COALESCE(MAX(shelfOrder), -1) + 1 AS INTEGER) FROM StockItem WHERE location = ?;
+
+place:
+UPDATE StockItem SET location = :location, shelfOrder = :shelfOrder WHERE id = :id;
 
 replacePhoto:
 UPDATE StockItem SET userPhotoPath = :newPath WHERE userPhotoPath = :oldPath;

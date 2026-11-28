@@ -14,6 +14,9 @@ import app.mypantry.fridge.domain.FieldLimits
 import app.mypantry.fridge.domain.ImageLinks
 import app.mypantry.fridge.domain.SafeText
 import app.mypantry.fridge.domain.SaveResult
+import app.mypantry.fridge.domain.MAX_SHELF_ORDER
+import app.mypantry.fridge.domain.Zone
+import app.mypantry.fridge.domain.homeFor
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -57,6 +60,12 @@ class ProductRepo(private val db: PantryDatabase) {
     }
 
     fun byId(id: Long): Product? = q.selectById(id).executeAsOneOrNull()
+
+    /** Remembers where the user keeps this product (null = forget, use the suggestion). The bag is never a home. */
+    fun setHome(id: Long, home: Zone?) {
+        require(home != Zone.Bag) { "The shopping bag isn't a home" }
+        q.setHome(home?.stored, id)
+    }
 
     /**
      * Same name + brand + variant (case-insensitive) reuses the product; otherwise a new one.
@@ -154,14 +163,48 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         productId: Long, addedOn: LocalDate, qty: Double = 1.0, unit: String? = null,
         useByDays: Long? = null, useByDate: LocalDate? = null,
         userPhotoPath: String? = null, note: String = "", showOwnPhoto: Boolean = false,
+        location: Zone? = Zone.NEW_ITEMS, shelfOrder: Long? = null,
     ): Long {
         val u = unit?.let(::tidy)?.ifEmpty { null }
         val n = SafeText.multiline(note)
         requireStock(qty, useByDays, u, n)
+        require(shelfOrder == null || shelfOrder in 0..MAX_SHELF_ORDER) { "Shelf order out of range" }
         return db.transactionWithResult {
-            q.insert(productId, qty, u, addedOn, useByDays, useByDate, userPhotoPath, n, showOwnPhoto)
+            // New items go to the end of their zone; null location = placed later by [placeUnplaced].
+            val order = shelfOrder ?: location?.let(::nextShelfOrder) ?: 0L
+            q.insert(productId, qty, u, addedOn, useByDays, useByDate, userPhotoPath, n, showOwnPhoto, location?.stored, order)
             db.productQueries.lastInsertRowId().executeAsOne()
         }
+    }
+
+    private fun nextShelfOrder(zone: Zone): Long = q.nextShelfOrder(zone.stored).executeAsOne().coerceAtMost(MAX_SHELF_ORDER)
+
+    /**
+     * The user moved an item: it goes to [zone] (at [shelfOrder], else the end), and the product
+     * remembers [zone] as its home so "Put away" sends it there next time (not for the bag).
+     * False if the item is gone. One transaction.
+     */
+    fun moveTo(id: Long, zone: Zone, shelfOrder: Long? = null, products: ProductRepo): Boolean = db.transactionWithResult {
+        require(shelfOrder == null || shelfOrder in 0..MAX_SHELF_ORDER) { "Shelf order out of range" }
+        val line = q.selectById(id).executeAsOneOrNull() ?: return@transactionWithResult false
+        q.place(zone.stored, shelfOrder ?: nextShelfOrder(zone), id)
+        if (zone != Zone.Bag) products.setHome(line.productId, zone)
+        true
+    }
+
+    /**
+     * Stores a home for every item that has none (after the schema 4 migration, or a backup made
+     * before room mode): the product's remembered home, else its suggested home, at the end of that
+     * zone. One transaction, so an app killed half-way leaves nothing half-done; running it again
+     * only touches items still unplaced. Returns how many were placed.
+     */
+    fun placeUnplaced(): Int = db.transactionWithResult {
+        val rows = q.unplaced().executeAsList()
+        rows.forEach { r ->
+            val zone = homeFor(r.home, r.categoryName, r.name, r.variant)
+            q.place(zone.stored, nextShelfOrder(zone), r.id)
+        }
+        rows.size
     }
 
     fun update(s: StockItem) {
@@ -213,7 +256,7 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
     fun undoUseUp(u: UsedUp, settings: SettingsRepo, photoPath: String? = u.line.userPhotoPath) = db.transaction {
         val s = u.line
         requireStock(s.qty, s.useByDays, s.unit, s.note)
-        q.insertWithId(s.id, s.productId, s.qty, s.unit, s.addedOn, s.useByDays, s.useByDate, photoPath, s.note, s.showOwnPhoto)
+        q.insertWithId(s.id, s.productId, s.qty, s.unit, s.addedOn, s.useByDays, s.useByDate, photoPath, s.note, s.showOwnPhoto, s.location, s.shelfOrder)
         settings.restore(Streak.KEY, u.streakBefore)
         settings.restore(Streak.SAVED_KEY, u.savedBefore)
     }
@@ -289,11 +332,12 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
     fun observeAll(): Flow<List<StockItem>> = q.selectAll().asFlow().mapToList(ctx)
     fun observeEntries(): Flow<List<PantryEntry>> =
         q.selectAllWithProduct { id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto,
-                                 name, brand, variant, barcode, categoryId, officialImageUrl,
+                                 location, shelfOrder,
+                                 name, brand, variant, barcode, categoryId, officialImageUrl, home,
                                  categoryName, categoryEmoji, categorySortOrder ->
             PantryEntry(
-                stock = StockItem(id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto),
-                product = Product(productId, name, brand, variant, barcode, categoryId, officialImageUrl),
+                stock = StockItem(id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto, location, shelfOrder),
+                product = Product(productId, name, brand, variant, barcode, categoryId, officialImageUrl, home),
                 categoryName = categoryName, categoryEmoji = categoryEmoji, categorySortOrder = categorySortOrder,
             )
         }.asFlow().mapToList(ctx)

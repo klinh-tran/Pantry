@@ -1,5 +1,7 @@
 package app.mypantry.fridge.data.backup
 
+import app.mypantry.fridge.domain.Zone
+import app.mypantry.fridge.domain.clampShelfOrder
 import app.mypantry.fridge.data.PhotoMetadata
 import app.mypantry.fridge.data.repo.ProductRepo
 import app.mypantry.fridge.data.repo.normaliseAlias
@@ -77,13 +79,16 @@ class BackupService(
                 val ext = path.substringAfterLast('.', "jpg").lowercase().takeIf { it in setOf("jpg", "jpeg", "png", "webp") } ?: "jpg"
                 "${PHOTO_DIR}item-${s.id}.$ext".also { photos += it to path }
             }
-            StockRow(s.id, s.productId, s.qty, s.unit, s.addedOn.toString(), s.useByDays, s.useByDate?.toString(), entry, s.note, s.showOwnPhoto)
+            StockRow(
+                s.id, s.productId, s.qty, s.unit, s.addedOn.toString(), s.useByDays, s.useByDate?.toString(), entry, s.note, s.showOwnPhoto,
+                location = s.location, shelfOrder = s.shelfOrder,
+            )
         }
         val file = BackupFile(
             format = BACKUP_FORMAT, schemaVersion = schemaVersion, exportedOn = exportedOn,
             categories = db.categoryQueries.selectAll().executeAsList().map { CategoryRow(it.id, it.name, it.emoji, it.sortOrder) },
             products = db.productQueries.selectAllProducts().executeAsList()
-                .map { ProductRow(it.id, it.name, it.brand, it.variant, it.barcode, it.categoryId, it.officialImageUrl) },
+                .map { ProductRow(it.id, it.name, it.brand, it.variant, it.barcode, it.categoryId, it.officialImageUrl, it.home) },
             stock = stockRows,
             aliases = db.receiptAliasQueries.selectAll().executeAsList().map { AliasRow(it.rawText, it.productId) },
             // Per-phone bookkeeping (has this phone's photo shrink run?) isn't carried to another phone.
@@ -242,6 +247,8 @@ class BackupService(
         // Products: same barcode, else same name + brand + variant (any case), is the same product.
         val productIds = mutableMapOf<Long, Long>()
         for (row in f.products) {
+            // Unknown homes (and the bag, which is never a home) are dropped: the suggestion is used instead.
+            val home = Zone.fromStored(row.home)?.takeIf { it != Zone.Bag }
             val existing = row.barcode?.let { products.byBarcode(it) }
                 ?: db.productQueries.selectByIdentity(tidy(row.name), tidy(row.brand), tidy(row.variant)).executeAsOneOrNull()
             productIds[row.id] = if (existing != null) {
@@ -251,11 +258,13 @@ class BackupService(
                 if (barcode != existing.barcode || image != existing.officialImageUrl) {
                     products.update(existing.copy(barcode = barcode, officialImageUrl = image))
                 }
+                if (existing.home == null && home != null) products.setHome(existing.id, home)
                 s = s.copy(productsMatched = s.productsMatched + 1)
                 existing.id
             } else {
                 s = s.copy(productsAdded = s.productsAdded + 1)
                 products.insert(row.name, catIds.getValue(row.categoryId), row.brand, row.variant, row.barcode, row.officialImageUrl)
+                    .also { id -> if (home != null) products.setHome(id, home) }
             }
         }
 
@@ -282,10 +291,17 @@ class BackupService(
                 if (dryRun) "dry-run" else platform.photos.save(bytes, row.photo.substringAfterLast('.')).also { written += it }
             }
             if (photoPath != null) s = s.copy(photosAdded = s.photosAdded + 1)
-            stock.add(pid, addedOn, row.qty, row.unit, row.useByDays, useByDate, photoPath, row.note, row.showOwnPhoto)
+            // Room place as saved; none (older backups) or unknown = placed below by its suggested home.
+            val location = Zone.fromStored(row.location)
+            stock.add(
+                pid, addedOn, row.qty, row.unit, row.useByDays, useByDate, photoPath, row.note, row.showOwnPhoto,
+                location = location, shelfOrder = location?.let { clampShelfOrder(row.shelfOrder) },
+            )
             inserted[key] = (inserted[key] ?: 0) + 1
             s = s.copy(stockAdded = s.stockAdded + 1)
         }
+
+        stock.placeUnplaced() // same transaction: restored items are never left without a place
 
         // Aliases: the phone's own corrections win.
         for (row in f.aliases) {

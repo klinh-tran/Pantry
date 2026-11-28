@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 /** Gaps found in the QA review: form validation and use-by boundaries around today. */
 class QaGapTest {
     private val today = LocalDate(2026, 11, 27)
-    private fun item(id: Long, date: LocalDate?) = StockItem(id, 1, 1.0, null, today, null, date, null, "", false)
+    private fun item(id: Long, date: LocalDate?) = StockItem(id, 1, 1.0, null, today, null, date, null, "", false, null, 0)
 
     @Test fun blankNameOrNoCategoryCannotBeSaved() {
         assertFalse(ItemForm(name = "", categoryId = 1).canSave)

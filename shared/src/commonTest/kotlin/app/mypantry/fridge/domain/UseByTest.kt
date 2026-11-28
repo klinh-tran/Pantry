@@ -10,7 +10,7 @@ class UseByTest {
     private val today = LocalDate(2026, 11, 27)
 
     private fun item(id: Long, days: Long? = null, date: LocalDate? = null) =
-        StockItem(id, 1, 1.0, null, today, days, date, null, "", false)
+        StockItem(id, 1, 1.0, null, today, days, date, null, "", false, null, 0)
 
     @Test fun daysAreAddedToAddedOn() = assertEquals(LocalDate(2026, 12, 1), item(1, days = 4).effectiveUseBy())
 

@@ -13,6 +13,7 @@ import app.mypantry.fridge.data.backup.JvmZipCodec
 import app.mypantry.fridge.data.backup.ParseResult
 import app.mypantry.fridge.data.backup.PhotoStore
 import app.mypantry.fridge.data.backup.SafetyCopyStore
+import app.mypantry.fridge.domain.Zone
 import app.mypantry.fridge.data.backup.ByteArrayInput
 import app.mypantry.fridge.data.backup.ByteArrayOutput
 import app.mypantry.fridge.data.backup.ByteInput
@@ -95,9 +96,9 @@ class BackupTest {
             val pname = prods.associate { it.id to "${it.name}|${it.brand}|${it.variant}" }
             return listOf(
                 categories.all().map { Triple(it.name, it.emoji, it.sortOrder) },
-                prods.map { listOf(it.name, it.brand, it.variant, it.barcode, cats[it.categoryId], it.officialImageUrl) }.sortedBy { it.toString() },
+                prods.map { listOf(it.name, it.brand, it.variant, it.barcode, cats[it.categoryId], it.officialImageUrl, it.home) }.sortedBy { it.toString() },
                 stock.all().map {
-                    listOf(pname[it.productId], it.qty, it.unit, it.addedOn, it.useByDays, it.useByDate, it.note, it.userPhotoPath?.let { p -> photos.files[p]?.toList() }, it.showOwnPhoto)
+                    listOf(pname[it.productId], it.qty, it.unit, it.addedOn, it.useByDays, it.useByDate, it.note, it.userPhotoPath?.let { p -> photos.files[p]?.toList() }, it.showOwnPhoto, it.location, it.shelfOrder)
                 }.sortedBy { it.toString() },
                 db.receiptAliasQueries.selectAll().executeAsList().map { it.rawText to pname[it.productId] },
                 db.settingQueries.selectAll().executeAsList().map { it.key to it.value_ },
@@ -112,11 +113,12 @@ class BackupTest {
         val milk = products.insert("Semi-skimmed milk", cat("Dairy & eggs"), "Tesco", "2L", barcode = "5000128", officialImageUrl = "https://images.openfoodfacts.org/images/products/500/0128/front_en.jpg")
         val noodles = products.insert("Instant noodles", cat("Cupboard"), "Nissin", "Chicken 🐔")
         val bananas = products.insert("Bananas", cat("Fruit & veg"))
-        stock.add(milk, today, qty = 1.0, useByDays = 5)
+        val milkLine = stock.add(milk, today, qty = 1.0, useByDays = 5)
         stock.add(noodles, LocalDate(2026, 11, 1), qty = 2.5, unit = "packs", useByDate = LocalDate(2027, 3, 1), note = "Top shelf 🍜")
         stock.add(noodles, LocalDate(2026, 11, 1), qty = 2.5, unit = "packs", useByDate = LocalDate(2027, 3, 1), note = "Top shelf 🍜") // real duplicate batch
         stock.add(bananas, today, qty = 5.0, userPhotoPath = "/photos/own.jpg", showOwnPhoto = true) // photo source: own photo
         photos.files["/photos/own.jpg"] = byteArrayOf(1, 2, 3, 4)
+        stock.moveTo(milkLine, Zone.Fridge, shelfOrder = 7, products = products) // room: placed by hand, home remembered
         products.learnAlias("NISSIN CUP NDL CHKN", noodles)
         settings.put("theme", "christmas")
         settings.put(Streak.KEY, Streak(4, today).stored)
@@ -491,5 +493,84 @@ class BackupTest {
         assertEquals(other.normalised(), phone.normalised())
         assertTrue(phone.photos.files.isEmpty()) // old photo file cleaned up (it's in the safety copy)
         assertContentEquals(byteArrayOf(1, 2, 3, 4), JvmZipCodec.read(phone.safety.saved!!).entries.first { it.key.startsWith("photos/") }.value)
+    }
+
+    // ---------- Room mode (schema 4) ----------
+
+    private fun JsonObject.mapRows(table: String, f: (Int, JsonObject) -> JsonObject): JsonObject =
+        with(table, JsonArray(this[table]!!.jsonArray.mapIndexed { i, row -> f(i, row.jsonObject) }))
+
+    private fun JsonObject.without(vararg keys: String) = JsonObject(filterKeys { it !in keys })
+
+    private fun Phone.zoneOf(name: String): List<Pair<String?, Long>> {
+        val pid = db.productQueries.selectAllProducts().executeAsList().first { it.name == name }.id
+        return stock.all().filter { it.productId == pid }.sortedBy { it.id }.map { it.location to it.shelfOrder }
+    }
+
+    @Test fun newBackupsRoundTripRoomPlacesExactly() {
+        val a = Phone().apply { fill() }
+        assertEquals(listOf("fridge" to 7L), a.zoneOf("Semi-skimmed milk"))
+        assertEquals(listOf("bag" to 1L, "bag" to 2L), a.zoneOf("Instant noodles")) // milk took bag slot 0 before it was moved
+        val data = Json.parseToJsonElement(JvmZipCodec.read(a.backup.exportZip(now)).getValue(DATA_ENTRY).decodeToString()).jsonObject
+        assertTrue(data["stock"]!!.jsonArray.all { "location" in it.jsonObject && "shelfOrder" in it.jsonObject })
+
+        val b = Phone()
+        b.backup.import(b.parseOk(a.backup.exportZip(now)), ImportMode.Replace, now)
+        assertEquals(a.normalised(), b.normalised()) // locations, shelf orders and homes included
+        assertEquals("fridge", b.db.productQueries.selectAllProducts().executeAsList().first { it.name == "Semi-skimmed milk" }.home)
+    }
+
+    @Test fun oldBackupsWithoutRoomFieldsImportWithSuggestedHomes() {
+        val a = Phone().apply { fill() }
+        val old = a.rezip(a.backup.exportZip(now), { root ->
+            root.with("schemaVersion", JsonPrimitive(3))
+                .mapRows("stock") { _, r -> r.without("location", "shelfOrder") }
+                .mapRows("products") { _, r -> r.without("home") }
+        })
+        val b = Phone()
+        val (s, _) = b.backup.import(b.parseOk(old), ImportMode.Replace, now)
+        assertEquals(4, s.stockAdded)
+        assertEquals(listOf("fridge" to 0L), b.zoneOf("Semi-skimmed milk"))
+        assertEquals(listOf("cupboard" to 0L, "cupboard" to 1L), b.zoneOf("Instant noodles"))
+        assertEquals(listOf("counter" to 0L), b.zoneOf("Bananas"))
+        assertTrue(b.db.productQueries.selectAllProducts().executeAsList().all { it.home == null })
+        // Everything else still matches the original.
+        assertEquals(a.normalised()[0], b.normalised()[0])
+        assertEquals(a.normalised().drop(3), b.normalised().drop(3))
+    }
+
+    @Test fun hostileRoomValuesAreIgnoredOrClamped() {
+        val a = Phone().apply { fill() }
+        val zip = a.rezip(a.backup.exportZip(now), { root ->
+            root.mapRows("stock") { i, r ->
+                when (i) {
+                    0 -> r.with("location", JsonPrimitive("attic")).with("shelfOrder", JsonPrimitive(-5))
+                    1 -> r.with("location", JsonPrimitive("fridge")).with("shelfOrder", JsonPrimitive(-5))
+                    2 -> r.with("location", JsonPrimitive("FREEZER")).with("shelfOrder", JsonPrimitive(Long.MAX_VALUE))
+                    else -> r.with("location", JsonPrimitive("freezer")).with("shelfOrder", JsonPrimitive(9_000_000_000L))
+                }
+            }.mapRows("products") { i, r -> r.with("home", JsonPrimitive(if (i == 0) "bag" else "garage")) }
+        })
+        val b = Phone()
+        b.backup.import(b.parseOk(zip), ImportMode.Replace, now)
+        val lines = b.stock.all().sortedBy { it.id }
+        assertTrue(lines.all { it.location in setOf("cupboard", "fridge", "freezer", "counter", "under-counter", "bag") }, lines.toString())
+        assertTrue(lines.all { it.shelfOrder in 0..10_000 }, lines.toString())
+        // milk "attic" → its suggestion (fridge, after the noodles already there); noodles "fridge"/-5 → 0;
+        // noodles "FREEZER" (not a stored value) → suggestion cupboard; bananas 9e9 → clamped to 10,000.
+        assertEquals(
+            listOf("fridge" to 1L, "fridge" to 0L, "cupboard" to 0L, "freezer" to 10_000L),
+            lines.map { it.location to it.shelfOrder },
+        )
+        assertTrue(b.db.productQueries.selectAllProducts().executeAsList().all { it.home == null }) // "bag" and "garage" dropped
+    }
+
+    @Test fun aRoomFieldOfTheWrongTypeRejectsTheFileAndChangesNothing() {
+        val a = Phone().apply { fill() }
+        val bad = a.rezip(a.backup.exportZip(now), { it.editFirst("stock", "shelfOrder", JsonPrimitive("first")) })
+        val phone = Phone().apply { fill() }
+        val before = phone.normalised()
+        assertIs<ParseResult.Failed>(phone.backup.parse(bad))
+        assertEquals(before, phone.normalised())
     }
 }

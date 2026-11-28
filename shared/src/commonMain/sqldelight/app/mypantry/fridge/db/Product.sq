@@ -5,7 +5,9 @@ CREATE TABLE Product (
     variant TEXT NOT NULL DEFAULT '',
     barcode TEXT UNIQUE,
     categoryId INTEGER NOT NULL REFERENCES Category(id) ON DELETE RESTRICT,
-    officialImageUrl TEXT
+    officialImageUrl TEXT,
+    -- Room mode (schema 4): the zone the user last put this product in (domain/Rooms.kt Zone); NULL = use the suggestion.
+    home TEXT
 );
 
 CREATE INDEX Product_name ON Product(name);
@@ -20,6 +22,9 @@ WHERE id = ?;
 
 selectById:
 SELECT * FROM Product WHERE id = ?;
+
+setHome:
+UPDATE Product SET home = :home WHERE id = :id;
 
 selectByBarcode:
 SELECT * FROM Product WHERE barcode = ?;

@@ -597,6 +597,9 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     init {
+        // Room mode: items from before schema 4 (or an interrupted run) get their suggested home.
+        // One transaction; it only touches items still unplaced, so it's safe on every launch.
+        io { runCatching { c.stock.placeUnplaced() } }
         // Photo files no line uses (a retake, a cancelled form) are tidied on launch. Recent ones
         // are kept: a form that hasn't been saved yet may still be using them.
         io {
