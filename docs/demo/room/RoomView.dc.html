@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Room view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="position:relative;width:390px;height:844px;box-sizing:border-box;overflow:hidden;background:#F3E4CF;font-family:'Nunito',system-ui,sans-serif;color:#3A2F26;user-select:none">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="gs" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".4"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
+<radialGradient id="gm" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+</defs>
+<symbol id="f-none" viewBox="0 0 48 48"></symbol>
+<symbol id="f-chicken" viewBox="0 0 48 48"><path d="M21 27L10 38" stroke="#EFE6D6" stroke-width="5.5" stroke-linecap="round"/><circle cx="10" cy="40" r="3.4" fill="#EFE6D6"/><circle cx="6.5" cy="36" r="3.4" fill="#EFE6D6"/><ellipse cx="29" cy="19" rx="14" ry="11" transform="rotate(-35 29 19)" fill="#E4986E"/><ellipse cx="29" cy="19" rx="14" ry="11" transform="rotate(-35 29 19)" fill="url(#gm)"/><path d="M22 14c3-2 6-2 9 0M26 24c3-1 6-3 8-6" stroke="#C97A52" stroke-width="1.5" fill="none" stroke-linecap="round"/></symbol>
+<symbol id="f-milk" viewBox="0 0 48 48"><rect x="14" y="14" width="20" height="29" rx="3" fill="#F7FAFC"/><path d="M14 14l5-8h10l5 8z" fill="#E4685C"/><rect x="21" y="3.5" width="6" height="3" rx="1" fill="#C94F44"/><rect x="14" y="24" width="20" height="10" fill="#7FB0DE"/><circle cx="24" cy="29" r="3" fill="#fff" opacity=".85"/><rect x="14" y="14" width="20" height="29" rx="3" fill="url(#gs)"/></symbol>
+<symbol id="f-eggs" viewBox="0 0 48 48"><path d="M4 30h40l-3 12H7z" fill="#C9B79A"/><ellipse cx="14" cy="26" rx="6.5" ry="8.5" fill="#F5E6C8"/><ellipse cx="24" cy="25" rx="6.5" ry="8.5" fill="#EFD9B2"/><ellipse cx="34" cy="26" rx="6.5" ry="8.5" fill="#F5E6C8"/><ellipse cx="14" cy="26" rx="6.5" ry="8.5" fill="url(#gm)"/><ellipse cx="24" cy="25" rx="6.5" ry="8.5" fill="url(#gm)"/><ellipse cx="34" cy="26" rx="6.5" ry="8.5" fill="url(#gm)"/><path d="M4 30h40l-1 4H5z" fill="#B3A184"/></symbol>
+<symbol id="f-carrots" viewBox="0 0 48 48"><path d="M30 20L7 25l16 17z" fill="#E9812F"/><path d="M40 24L19 20l8 23z" fill="#F29C4C"/><path d="M12 26l5 1M17 32l5 1M26 24l4 4M30 31l3 1" stroke="#C5651E" stroke-width="1.4" stroke-linecap="round"/><path d="M30 20l7-9M30 20l10-2M30 20l5 7M40 24l5-6" stroke="#5E9A4D" stroke-width="3" stroke-linecap="round" fill="none"/></symbol>
+<symbol id="f-noodles" viewBox="0 0 48 48"><rect x="9" y="12" width="30" height="28" rx="4" fill="#F4C84A"/><rect x="9" y="23" width="30" height="9" fill="#D9503F"/><path d="M13 17.5c3-3 5 3 8 0s5 3 8 0 4 2 6 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M9 12l2-3h26l2 3z" fill="#E5B535"/><rect x="9" y="12" width="30" height="28" rx="4" fill="url(#gs)"/></symbol>
+<symbol id="f-rice" viewBox="0 0 48 48"><path d="M12 14h24l2 28H10z" fill="#EADFC8"/><path d="M12 9h24l-1 7H13z" fill="#D2C3A4"/><rect x="15" y="23" width="18" height="13" rx="2" fill="#7DA56E"/><circle cx="24" cy="29.5" r="3.5" fill="#F6EFE4"/><path d="M12 14h24l2 28H10z" fill="url(#gs)"/></symbol>
+<symbol id="f-beans" viewBox="0 0 48 48"><rect x="12" y="12" width="24" height="29" rx="3" fill="#D8573F"/><rect x="12" y="22" width="24" height="10" fill="#F5E2C0"/><circle cx="24" cy="27" r="3" fill="#B7432F"/><ellipse cx="24" cy="12" rx="12" ry="3.2" fill="#C4CBD0"/><ellipse cx="24" cy="41" rx="12" ry="2.6" fill="#AEB6BB"/><rect x="12" y="12" width="24" height="29" rx="3" fill="url(#gs)"/></symbol>
+<symbol id="f-peas" viewBox="0 0 48 48"><path d="M11 10h26l2 32H9z" fill="#CFE3F3"/><path d="M11 10l3 3 3-3 3 3 3-3 3 3 3-3 3 3 3-3" stroke="#A9C8E2" stroke-width="2" fill="none"/><circle cx="19" cy="27" r="4.6" fill="#79B35E"/><circle cx="29" cy="32" r="4.6" fill="#8CC46E"/><circle cx="30" cy="22" r="4.6" fill="#79B35E"/><circle cx="18" cy="26" r="1.4" fill="#fff" opacity=".7"/><path d="M11 10h26l2 32H9z" fill="url(#gs)"/></symbol>
+<symbol id="f-icecream" viewBox="0 0 48 48"><path d="M10 21h28l-3 21H13z" fill="#F4B6C6"/><rect x="9" y="14" width="30" height="8" rx="4" fill="#FFF4E8"/><circle cx="24" cy="31" r="4.6" fill="#fff" opacity=".7"/><path d="M10 21h28l-3 21H13z" fill="url(#gs)"/></symbol>
+<symbol id="f-bread" viewBox="0 0 48 48"><path d="M6 30c0-11 8-18 18-18s18 7 18 18v9H6z" fill="#DE9C4F"/><path d="M6 30c0-11 8-18 18-18s18 7 18 18v9H6z" fill="url(#gm)"/><path d="M16 21l5 10M25 19l5 11M33 22l4 9" stroke="#F3D19C" stroke-width="3" stroke-linecap="round"/><path d="M6 36h36v3H6z" fill="#C98A3F"/></symbol>
+<symbol id="f-bananas" viewBox="0 0 48 48"><path d="M9 14c0 16 13 27 32 22-3 6-10 8-17 6C13 40 6 30 9 14z" fill="#F2CF4A"/><path d="M15 13c2 14 12 23 27 21" stroke="#E0B72F" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M9 14c0 16 13 27 32 22" stroke="#C99A22" stroke-width="1.5" fill="none"/><circle cx="9.5" cy="13" r="2.6" fill="#7A5B2E"/><circle cx="14" cy="11.5" r="2.4" fill="#7A5B2E"/></symbol>
+<symbol id="f-apples" viewBox="0 0 48 48"><circle cx="19" cy="29" r="10.5" fill="#D84C4C"/><circle cx="31" cy="30" r="9.5" fill="#9CC25A"/><circle cx="19" cy="29" r="10.5" fill="url(#gm)"/><circle cx="31" cy="30" r="9.5" fill="url(#gm)"/><path d="M19 18c1-4 4-5 6-5M31 21c0-3 2-5 4-5" stroke="#5E8F3E" stroke-width="2.5" fill="none" stroke-linecap="round"/></symbol>
+<symbol id="f-yoghurt" viewBox="0 0 48 48"><path d="M13 17h22l-3 24H16z" fill="#FFFFFF"/><path d="M14.5 26h19l-1 9h-17z" fill="#F08FA8"/><circle cx="24" cy="30.5" r="2.6" fill="#D93A5C"/><rect x="12" y="13" width="24" height="5" rx="2" fill="#C9CED6"/><path d="M13 17h22l-3 24H16z" fill="url(#gs)"/></symbol>
+<symbol id="f-pasta" viewBox="0 0 48 48"><path d="M13 10h22l2 31H11z" fill="#F2D77A"/><rect x="15" y="20" width="18" height="12" rx="2" fill="#FBF3DC"/><path d="M18 27l3-4M23 28l3-4M28 27l3-4" stroke="#D98B3A" stroke-width="3" stroke-linecap="round"/><path d="M13 10l3 3 3-3 3 3 3-3 3 3 3-3" stroke="#D9BC5A" stroke-width="2" fill="none"/><path d="M13 10h22l2 31H11z" fill="url(#gs)"/></symbol>
+<symbol id="f-sausages" viewBox="0 0 48 48"><rect x="7" y="12" width="34" height="9" rx="4.5" fill="#C7684E" transform="rotate(-10 24 16)"/><rect x="7" y="22" width="34" height="9" rx="4.5" fill="#B95A41" transform="rotate(4 24 26)"/><rect x="7" y="32" width="34" height="9" rx="4.5" fill="#C7684E" transform="rotate(-6 24 36)"/><path d="M12 15h22M12 25h22M12 35h22" stroke="#EBA38E" stroke-width="2" stroke-linecap="round" opacity=".7"/></symbol>
+<symbol id="f-potato" viewBox="0 0 48 48"><ellipse cx="17" cy="29" rx="10" ry="8" transform="rotate(-15 17 29)" fill="#C79A63"/><ellipse cx="31" cy="28" rx="10" ry="8" transform="rotate(12 31 28)" fill="#B98750"/><ellipse cx="17" cy="29" rx="10" ry="8" transform="rotate(-15 17 29)" fill="url(#gm)"/><ellipse cx="31" cy="28" rx="10" ry="8" transform="rotate(12 31 28)" fill="url(#gm)"/><circle cx="14" cy="28" r="1.1" fill="#8A5E30"/><circle cx="33" cy="27" r="1.1" fill="#8A5E30"/><circle cx="26" cy="31" r="1.1" fill="#8A5E30"/></symbol>
+<symbol id="f-onion" viewBox="0 0 48 48"><circle cx="17" cy="30" r="9.5" fill="#E3B15A"/><circle cx="32" cy="31" r="8.5" fill="#B7476B"/><circle cx="17" cy="30" r="9.5" fill="url(#gm)"/><circle cx="32" cy="31" r="8.5" fill="url(#gm)"/><path d="M17 20c-1-4 0-6 2-8M32 23c0-4 1-6 3-8" stroke="#B9893A" stroke-width="2.5" fill="none" stroke-linecap="round"/></symbol>
+</svg>
+
+<sc-if value="{{showTitle}}" hint-placeholder-val="{{ true }}"><div style="position:absolute;left:0;top:0;right:0;padding:12px 20px 0 20px;font-size:22px;font-weight:800;line-height:28px">My kitchen</div></sc-if>
+
+<div style="position:absolute;left:14px;top:76px;width:362px;height:176px;border-radius:18px;background:#B98F5E"></div>
+<div style="position:absolute;left:22px;top:84px;width:346px;height:160px;border-radius:12px;background:#EFDFC4"></div>
+<div style="position:absolute;left:22px;top:158px;width:346px;height:6px;background:#C9A97A"></div>
+<div style="position:absolute;left:22px;top:236px;width:346px;height:6px;background:#C9A97A"></div>
+
+<div style="position:absolute;left:14px;top:262px;width:182px;height:500px;border-radius:22px;background:#20252A"></div>
+<div style="position:absolute;left:24px;top:272px;width:162px;height:272px;border-radius:14px;background:#F4FAFB"></div>
+<div style="position:absolute;left:24px;top:352px;width:162px;height:6px;background:#CCDDE2"></div>
+<div style="position:absolute;left:24px;top:440px;width:162px;height:6px;background:#CCDDE2"></div>
+<div style="position:absolute;left:24px;top:528px;width:162px;height:6px;background:#CCDDE2"></div>
+<div style="position:absolute;left:24px;top:556px;width:162px;height:196px;border-radius:14px;background:#DCEBF6"></div>
+<div style="position:absolute;left:24px;top:632px;width:162px;height:8px;background:#B9D2E6"></div>
+<div style="position:absolute;left:24px;top:726px;width:162px;height:8px;background:#B9D2E6"></div>
+
+<div style="position:absolute;left:206px;top:280px;width:170px;height:166px;border-radius:8px;background-color:#F8F0E3;background-image:linear-gradient(#E6D9C3 1px,transparent 1px),linear-gradient(90deg,#E6D9C3 1px,transparent 1px);background-size:28px 28px"></div>
+<div style="position:absolute;left:206px;top:360px;width:170px;height:8px;border-radius:3px;background:#C79A63;box-shadow:0 3px 4px rgba(58,47,38,.2)"></div>
+<div style="position:absolute;left:202px;top:446px;width:178px;height:16px;border-radius:5px;background:#C79A63"><div style="height:4px;border-radius:5px 5px 0 0;background:#DDB27B"></div></div>
+<div style="position:absolute;left:206px;top:462px;width:170px;height:140px;border-radius:0 0 4px 4px;background:#ECE8DF"></div>
+<div style="position:absolute;left:212px;top:468px;width:158px;height:130px;border-radius:4px;background:#DCD5C7"></div>
+<div style="position:absolute;left:212px;top:592px;width:158px;height:6px;background:#C4BBA8"></div>
+<div style="position:absolute;left:206px;top:602px;width:170px;height:8px;background:#8C8478"></div>
+
+<div style="position:absolute;left:208px;top:644px;width:166px;height:124px;border-radius:6px 6px 10px 10px;background:#C9A06A"></div>
+<div style="position:absolute;left:208px;top:644px;width:166px;height:12px;border-radius:6px 6px 0 0;background:#B58A55"></div>
+<div style="position:absolute;left:208px;top:656px;width:12px;height:112px;background:rgba(80,50,20,.12)"></div>
+<div style="position:absolute;left:362px;top:656px;width:12px;height:112px;background:rgba(80,50,20,.12)"></div>
+<sc-if value="{{hasBag}}" hint-placeholder-val="{{ true }}"><div style="position:absolute;left:354px;top:632px;width:24px;height:24px;border-radius:50%;background:#D9694F;border:2px solid #FFFFFF;color:#FFFFFF;font-size:12px;font-weight:800;line-height:24px;text-align:center;z-index:9">{{bagN}}</div></sc-if>
+
+<div style="position:absolute;left:0;top:782px;width:390px;height:62px;background:#D2AF80"></div>
+
+<sc-for list="{{glows}}" as="g" hint-placeholder-count="5">
+<div style="position:absolute;left:{{g.x}}px;top:{{g.y}}px;width:{{g.w}}px;height:{{g.h}}px;box-sizing:border-box;border-radius:14px;border:3px dashed {{g.bd}};background:{{g.bg}};opacity:{{g.op}};pointer-events:none;z-index:1"></div>
+</sc-for>
+
+<sc-for list="{{items}}" as="it" hint-placeholder-count="15">
+<button onPointerDown="{{it.down}}" aria-label="{{it.aria}}" style="position:absolute;left:{{it.x}}px;top:{{it.y}}px;width:54px;height:70px;border:0;background:transparent;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;cursor:grab;touch-action:none;z-index:{{it.z}};transform:{{it.tf}};transition:{{it.tr}}">
+<sc-if value="{{it.isDrawn}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true" style="filter:drop-shadow(0 3px 2px rgba(58,47,38,.3))"><use href="{{it.sym}}"></use></svg></sc-if>
+<sc-if value="{{it.isPhoto}}" hint-placeholder-val="{{ false }}"><img src="{{it.img}}" alt="" style="width:44px;height:44px;margin-bottom:2px;border-radius:10px;object-fit:cover;border:2px solid #FFFFFF;box-shadow:0 3px 3px rgba(58,47,38,.3)"></sc-if>
+<span style="margin-top:-1px;padding:0 3px;border-radius:7px;background:rgba(255,250,240,.92);font-size:11px;line-height:14px;font-weight:700;color:#3A2F26;white-space:nowrap">{{it.name}}</span>
+<sc-if value="{{it.soon}}" hint-placeholder-val="{{ false }}"><span style="position:absolute;top:2px;right:4px;width:10px;height:10px;border-radius:50%;background:#D9694F;border:2px solid #FFFFFF"></span></sc-if>
+<sc-if value="{{it.hasQty}}" hint-placeholder-val="{{ false }}"><span style="position:absolute;top:0;left:1px;min-width:20px;box-sizing:border-box;padding:0 5px;height:18px;border-radius:9px;background:#3A2F26;color:#FFFFFF;font-size:11px;font-weight:800;line-height:18px;text-align:center">{{it.qty}}</span></sc-if>
+</button>
+</sc-for>
+
+<sc-for list="{{doors}}" as="d" hint-placeholder-count="5">
+<button onClick="{{d.toggle}}" aria-label="{{d.aria}}" style="position:absolute;left:{{d.x}}px;top:{{d.y}}px;width:{{d.w}}px;height:{{d.h}}px;box-sizing:border-box;border:0;padding:0;overflow:hidden;cursor:pointer;background:{{d.bg}};border-radius:{{d.r}};transform-origin:{{d.origin}};transform:{{d.tf}};transition:transform .5s cubic-bezier(.3,.7,.3,1);z-index:{{d.z}};pointer-events:{{d.pe}};box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)">
+<sc-if value="{{d.isWood}}" hint-placeholder-val="{{ false }}"><div style="opacity:{{d.inner}};transition:opacity .25s"><div style="position:absolute;left:12px;top:12px;right:12px;bottom:12px;border:2px solid rgba(80,50,20,.22);border-radius:8px"></div><div style="position:absolute;top:80px;left:{{d.kx}}px;width:12px;height:12px;border-radius:50%;background:#6B4A2B"></div></div></sc-if>
+<sc-if value="{{d.isL}}" hint-placeholder-val="{{ false }}"><div style="opacity:{{d.inner}};transition:opacity .25s">
+<div style="position:absolute;left:7px;top:14px;width:77px;height:168px;border-radius:9px;background:#0E1215;box-shadow:inset 0 0 0 1px #3A4248">
+<div style="padding-top:7px;text-align:center;font-size:14px;line-height:18px;font-weight:800;color:#FFFFFF">9:41</div>
+<div style="margin:4px 6px 0 6px;height:62px;border-radius:7px;background:#1D2A33"><div style="padding:3px 0 0 6px;font-size:11px;line-height:13px;font-weight:700;color:#9FD8F0">Inside</div>
+<div style="display:flex;flex-wrap:wrap;padding:2px 3px 0 3px"><svg viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><use href="{{d.p0}}"></use></svg><svg viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><use href="{{d.p1}}"></use></svg><svg viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><use href="{{d.p2}}"></use></svg><svg viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><use href="{{d.p3}}"></use></svg><svg viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><use href="{{d.p4}}"></use></svg><svg viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><use href="{{d.p5}}"></use></svg></div></div>
+<div style="margin:5px 6px 0 6px;height:50px;border-radius:7px;background:#33231F"><div style="padding:3px 0 0 6px;font-size:11px;line-height:13px;font-weight:700;color:#FFB59E">Eat soon</div><div style="padding-left:6px;font-size:24px;line-height:28px;font-weight:800;color:#FFFFFF">{{d.soonN}}</div></div>
+</div>
+<div style="position:absolute;top:196px;left:78px;width:6px;height:70px;border-radius:3px;background:linear-gradient(90deg,#7F878D,#E8ECEF,#7F878D)"></div></div></sc-if>
+<sc-if value="{{d.isR}}" hint-placeholder-val="{{ false }}"><div style="opacity:{{d.inner}};transition:opacity .25s"><div style="position:absolute;top:130px;left:7px;width:6px;height:130px;border-radius:3px;background:linear-gradient(90deg,#7F878D,#E8ECEF,#7F878D)"></div></div></sc-if>
+<sc-if value="{{d.isDrawer}}" hint-placeholder-val="{{ false }}"><div style="opacity:{{d.inner}};transition:opacity .25s"><div style="position:absolute;top:14px;left:46px;width:90px;height:8px;border-radius:4px;background:linear-gradient(180deg,#7F878D,#E8ECEF,#7F878D)"></div></div></sc-if>
+<sc-if value="{{d.isWhite}}" hint-placeholder-val="{{ false }}"><div style="opacity:{{d.inner}};transition:opacity .25s"><div style="position:absolute;top:18px;left:{{d.kx}}px;width:5px;height:36px;border-radius:3px;background:#9AA0A5"></div></div></sc-if>
+</button>
+</sc-for>
+
+<sc-for list="{{hits}}" as="h" hint-placeholder-count="1">
+<button onClick="{{h.toggle}}" aria-label="{{h.aria}}" style="position:absolute;left:{{h.x}}px;top:{{h.y}}px;width:{{h.w}}px;height:{{h.h}}px;border:0;padding:0;background:transparent;cursor:pointer;z-index:1"></button>
+</sc-for>
+
+<div style="position:absolute;left:0;top:791px;width:390px;display:flex;justify-content:center;gap:12px;z-index:7">
+<button onClick="{{autoSort}}" style="min-height:44px;padding:0 18px;border-radius:22px;border:0;background:#3A2F26;color:#FFFFFF;font-size:13px;font-weight:800;cursor:pointer">Auto-sort</button>
+<button onClick="{{reset}}" style="min-height:44px;padding:0 18px;border-radius:22px;border:2px solid #3A2F26;background:#FBF5EC;color:#3A2F26;font-size:13px;font-weight:800;cursor:pointer">Reset</button>
+<button onClick="{{showTour}}" aria-label="How it works" style="width:44px;height:44px;border-radius:22px;border:2px solid #3A2F26;background:#FBF5EC;color:#3A2F26;font-size:16px;font-weight:800;cursor:pointer">?</button>
+</div>
+
+<sc-if value="{{tour}}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;left:0;top:0;width:390px;height:844px;background:rgba(58,47,38,.55);z-index:30;display:flex;align-items:center;justify-content:center">
+<div style="width:300px;box-sizing:border-box;padding:22px 22px 20px 22px;border-radius:22px;background:#FFFFFF">
+<div style="font-size:19px;font-weight:800;line-height:24px">Your kitchen</div>
+<div style="margin-top:12px;font-size:14px;font-weight:600;line-height:20px;color:#3A2F26">Tap a door to open it.</div>
+<div style="margin-top:8px;font-size:14px;font-weight:600;line-height:20px;color:#3A2F26">Drag food onto any shelf.</div>
+<div style="margin-top:8px;font-size:14px;font-weight:600;line-height:20px;color:#3A2F26">A green glow shows where it usually goes.</div>
+<button onClick="{{hideTour}}" style="margin-top:16px;width:100%;min-height:44px;border:0;border-radius:22px;background:#3A2F26;color:#FFFFFF;font-size:14px;font-weight:800;cursor:pointer">Got it</button>
+</div>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"embedded":{"editor":null,"default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+this.state = { items: this.fresh(), drag: null, tour: !(props && props.embedded), open: { cupboard: false, cool: true, freezer: false, under: false } };
+}
+zones() {
+return {
+cupboard: { name: 'Cupboard', x: 14, y: 76, w: 362, h: 176, x0: 22, cap: 6, tops: [88, 166] },
+cool: { name: 'Fridge', x: 24, y: 272, w: 162, h: 272, x0: 24, cap: 3, tops: [282, 370, 458] },
+freezer: { name: 'Freezer', x: 24, y: 556, w: 162, h: 196, x0: 24, cap: 3, tops: [562, 656] },
+counter: { name: 'Counter', x: 206, y: 280, w: 170, h: 174, x0: 210, cap: 3, tops: [290, 376] },
+under: { name: 'Under-counter cupboard', x: 206, y: 466, w: 170, h: 134, x0: 210, cap: 3, tops: [522] },
+bag: { name: 'Shopping bag', x: 208, y: 644, w: 166, h: 124, x0: 212, cap: 3, tops: [672] }
+};
+}
+fresh() {
+const m = (id, name, sym, home, soon, loc, shelf, ord, img, qty) => ({ id, name, sym, home, soon, loc, shelf, ord, img, qty });
+return [
+m('chicken', 'Chicken', '#f-chicken', 'cool', true, 'cool', 0, 0),
+m('milk', 'Milk', '#f-milk', 'cool', true, 'cool', 0, 1),
+m('eggs', 'Eggs', '#f-eggs', 'cool', false, 'cool', 1, 0),
+m('carrots', 'Carrots', '#f-carrots', 'cool', false, 'cool', 2, 0),
+m('peas', 'Peas', '#f-peas', 'freezer', false, 'freezer', 0, 0),
+m('icecream', 'Ice cream', '#f-icecream', 'freezer', false, 'freezer', 0, 1),
+m('bulgogi', 'Bulgogi', '#f-none', 'cupboard', false, 'cupboard', 0, 0, '/_blob/89e23dbe22686defaec9c14e66b212b1', 7),
+m('haohao', 'Hảo Hảo', '#f-none', 'cupboard', false, 'cupboard', 0, 1, '/_blob/0f5bbc80e9bda989663fa85d590e1b19', 3),
+m('shin', 'Shin', '#f-none', 'cupboard', false, 'cupboard', 0, 2, '/_blob/12899eb37e8880b7f0953a085ab5261f', 4),
+m('tangle', 'Tangle', '#f-none', 'cupboard', false, 'cupboard', 0, 3, '/_blob/0713d94760fdf6716abffb5393040d1f', 3),
+m('rice', 'Rice', '#f-rice', 'cupboard', false, 'cupboard', 0, 4),
+m('beans', 'Beans', '#f-beans', 'cupboard', false, 'cupboard', 0, 5),
+m('bread', 'Bread', '#f-bread', 'counter', false, 'counter', 1, 0),
+m('bananas', 'Bananas', '#f-bananas', 'counter', false, 'counter', 1, 1),
+m('apples', 'Apples', '#f-apples', 'counter', false, 'counter', 0, 0),
+m('yoghurt', 'Yoghurt', '#f-yoghurt', 'cool', false, 'bag', 0, 0),
+m('sausages', 'Sausages', '#f-sausages', 'cool', true, 'bag', 0, 1),
+m('pasta', 'Pasta', '#f-pasta', 'cupboard', false, 'bag', 0, 2),
+m('potatoes', 'Potatoes', '#f-potato', 'under', false, 'under', 0, 0),
+m('onions', 'Onions', '#f-none', 'under', false, 'under', 0, 1, '/_blob/eb70a350e835aede44fb144e7f68b6ea', 1)
+];
+}
+zoneAt(px, py) {
+const Z = this.zones();
+const ids = Object.keys(Z);
+for (let k = 0; k < ids.length; k++) {
+const z = Z[ids[k]];
+if (px >= z.x - 4 && px <= z.x + z.w + 4 && py >= z.y - 4 && py <= z.y + z.h + 4) return ids[k];
+}
+return null;
+}
+placeAt(items, id, px, py) {
+const Z = this.zones();
+const zid = this.zoneAt(px, py);
+if (!zid) return items;
+const z = Z[zid];
+const order = z.tops.map((t, i) => i).sort((a, b) => Math.abs(py - (z.tops[a] + 35)) - Math.abs(py - (z.tops[b] + 35)));
+for (let k = 0; k < order.length; k++) {
+const s = order[k];
+const n = items.filter((i) => i.id !== id && i.loc === zid && i.shelf === s).length;
+if (n < z.cap) return items.map((i) => (i.id === id ? { ...i, loc: zid, shelf: s, ord: px } : i));
+}
+return items;
+}
+begin(it, e) {
+const root = e.currentTarget.offsetParent;
+const rect = root.getBoundingClientRect();
+const scale = rect.width / 390;
+const to = (cx, cy) => ({ x: (cx - rect.left) / scale, y: (cy - rect.top) / scale });
+const p = to(e.clientX, e.clientY);
+this.setState({ drag: { id: it.id, x: p.x, y: p.y } });
+const mv = (ev) => {
+const q = to(ev.clientX, ev.clientY);
+const zid = this.zoneAt(q.x, q.y);
+const o = this.state.open;
+if (zid && o[zid] === false) this.setState({ drag: { id: it.id, x: q.x, y: q.y }, open: { ...o, [zid]: true } });
+else this.setState({ drag: { id: it.id, x: q.x, y: q.y } });
+};
+const up = (ev) => {
+document.removeEventListener('pointermove', mv);
+document.removeEventListener('pointerup', up);
+document.removeEventListener('pointercancel', up);
+const q = to(ev.clientX, ev.clientY);
+this.setState({ drag: null, items: this.placeAt(this.state.items, it.id, q.x, q.y) });
+};
+document.addEventListener('pointermove', mv);
+document.addEventListener('pointerup', up);
+document.addEventListener('pointercancel', up);
+}
+renderVals() {
+const showTitle = !this.props.embedded;
+const S = this.state;
+const Z = this.zones();
+const O = S.open;
+const d = S.drag;
+const groups = {};
+S.items.forEach((i) => {
+if (d && d.id === i.id) return;
+const key = i.loc + '|' + i.shelf;
+(groups[key] = groups[key] || []).push(i);
+});
+const pos = {};
+Object.keys(groups).forEach((key) => {
+groups[key].sort((a, b) => a.ord - b.ord).forEach((i, col) => {
+const z = Z[i.loc];
+pos[i.id] = { x: z.x0 + col * 54, y: z.tops[i.shelf] };
+});
+});
+const dragged = d ? S.items.find((i) => i.id === d.id) : null;
+const hover = d ? this.zoneAt(d.x, d.y) : null;
+const items = S.items.map((i) => {
+const isD = !!d && d.id === i.id;
+const p = isD ? { x: d.x - 27, y: d.y - 38 } : pos[i.id];
+return {
+...i,
+x: p.x,
+y: p.y,
+z: isD ? 20 : 2,
+tf: isD ? 'scale(1.15) rotate(-3deg)' : 'none',
+tr: isD ? 'none' : 'left .2s ease, top .2s ease',
+isPhoto: !!i.img,
+isDrawn: !i.img,
+hasQty: (i.qty || 1) > 1,
+qty: String(i.qty || 1),
+aria: 'Drag ' + i.name + ', now in ' + Z[i.loc].name,
+down: (e) => { e.preventDefault(); this.begin(i, e); }
+};
+});
+const glows = Object.keys(Z).map((id) => {
+const z = Z[id];
+let op = 0, bd = '#4C8C5A', bg = 'rgba(110,170,120,.18)';
+if (dragged && id === dragged.home) { op = 1; }
+else if (dragged && id === hover) { op = 1; bd = '#D9694F'; bg = 'rgba(217,105,79,.12)'; }
+return { x: z.x, y: z.y, w: z.w, h: z.h, op, bd, bg };
+});
+const soonN = S.items.filter((i) => i.soon).length;
+const peek = S.items.filter((i) => i.loc === 'cool').sort((a, b) => a.shelf - b.shelf || a.ord - b.ord).slice(0, 6).map((i) => i.sym);
+while (peek.length < 6) peek.push('#f-none');
+const dark = 'linear-gradient(160deg,#4A525A,#2A2F34)';
+const wood = '#C79B66';
+const dd = (zone, kind, x, y, w, h, origin, r, extra) => {
+const open = !!O[zone];
+const drawer = kind === 'drawer';
+const right = origin === 'right center';
+return {
+zone, x, y, w, h, origin, r,
+bg: kind === 'wood' ? wood : (kind === 'white' ? '#ECE8DF' : dark),
+tf: open ? (drawer ? 'scaleY(.04)' : 'scaleX(' + (kind === 'wood' ? '.04' : (kind === 'white' ? '.07' : '.1')) + ')') : 'none',
+inner: open ? '0' : '1',
+pe: open ? 'none' : 'auto',
+z: open ? 1 : 6,
+isWood: kind === 'wood', isL: kind === 'steelL', isR: kind === 'steelR', isDrawer: drawer, isWhite: kind === 'white',
+kx: extra || 0,
+soonN: String(soonN),
+p0: peek[0], p1: peek[1], p2: peek[2], p3: peek[3], p4: peek[4], p5: peek[5],
+aria: (open ? 'Close ' : 'Open ') + Z[zone].name,
+toggle: () => this.setState({ open: { ...this.state.open, [zone]: !this.state.open[zone] } })
+};
+};
+const doors = [
+dd('cupboard', 'wood', 14, 76, 181, 176, 'left center', '18px 3px 3px 18px', 158),
+dd('cupboard', 'wood', 195, 76, 181, 176, 'right center', '3px 18px 18px 3px', 10),
+dd('cool', 'steelL', 14, 262, 91, 286, 'left center', '20px 3px 3px 3px', 0),
+dd('cool', 'steelR', 105, 262, 91, 286, 'right center', '3px 20px 3px 3px', 0),
+dd('freezer', 'drawer', 14, 552, 182, 210, 'center bottom', '4px 4px 22px 22px', 0),
+dd('under', 'white', 206, 462, 85, 140, 'left center', '0 0 0 4px', 71),
+dd('under', 'white', 291, 462, 85, 140, 'right center', '0 0 4px 0', 9)
+];
+const hits = doors.filter((x) => O[x.zone]).map((x) => {
+const r = x.isDrawer ? { x: x.x, y: x.y + x.h - 36, w: x.w, h: 36 } : (x.origin === 'right center' ? { x: x.x + x.w - 34, y: x.y, w: 34, h: x.h } : { x: x.x, y: x.y, w: 34, h: x.h });
+return { ...r, aria: x.aria, toggle: x.toggle };
+});
+const bagN = S.items.filter((i) => i.loc === 'bag').length;
+return {
+items,
+glows,
+doors,
+hits,
+hasBag: bagN > 0,
+bagN: String(bagN),
+tour: S.tour,
+hideTour: () => this.setState({ tour: false }),
+showTitle,
+showTour: () => this.setState({ tour: true }),
+autoSort: () => {
+const counts = {};
+this.setState({
+open: { cupboard: true, cool: true, freezer: true, under: true },
+items: S.items.map((i) => {
+const n = counts[i.home] || 0;
+counts[i.home] = n + 1;
+const z = Z[i.home];
+return { ...i, loc: i.home, shelf: Math.floor(n / z.cap), ord: n };
+})
+});
+},
+reset: () => this.setState({ drag: null, open: { cupboard: false, cool: true, freezer: false, under: false }, items: this.fresh() })
+};
+}
+}
+</script>
+</body>
+</html>
