@@ -53,7 +53,13 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: shrink, optimise and obfuscate code, then drop unused resources. Libraries ship their
+            // own keep rules (ML Kit, CameraX, SQLDelight, kotlinx-serialization, Coil, OkHttp); ours
+            // are in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // All three phones are arm64; debug keeps every ABI so emulators still work.
+            ndk { abiFilters += "arm64-v8a" }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -66,5 +72,9 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    lint {
+        // Release is arm64-only on purpose (all target phones are arm64; ~60 MB smaller). Not a ChromeOS app.
+        disable += "ChromeOsAbiSupport"
     }
 }
