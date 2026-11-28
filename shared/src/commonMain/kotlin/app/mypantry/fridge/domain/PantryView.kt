@@ -2,7 +2,7 @@ package app.mypantry.fridge.domain
 
 /** "Pantry view" setting, stored in the Setting table under [key]. */
 enum class PantryView(val stored: String) {
-    Scroll("scroll"), Pages("pages");
+    Scroll("scroll"), Pages("pages"), Room("room");
 
     companion object {
         const val key = "pantryView"

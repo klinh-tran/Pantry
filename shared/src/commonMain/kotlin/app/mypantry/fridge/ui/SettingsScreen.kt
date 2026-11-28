@@ -47,11 +47,14 @@ fun SettingsScreen(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Header("Pantry view")
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ViewOption("Scroll", "Every category in one list. Scroll up and down.", view == PantryView.Scroll) {
+            ViewOption("Scroll", "Every category in one list. Scroll up and down.", PantryView.Scroll, view == PantryView.Scroll) {
                 onView(PantryView.Scroll)
             }
-            ViewOption("Pages", "Swipe left and right like turning a book. One category per page.", view == PantryView.Pages) {
+            ViewOption("Pages", "Swipe left and right like turning a book. One category per page.", PantryView.Pages, view == PantryView.Pages) {
                 onView(PantryView.Pages)
+            }
+            ViewOption("Kitchen room", "Drag food between shelves, like real life.", PantryView.Room, view == PantryView.Room) {
+                onView(PantryView.Room)
             }
         }
 
@@ -164,7 +167,7 @@ private fun Choice(
 }
 
 @Composable
-private fun ViewOption(title: String, description: String, selected: Boolean, onClick: () -> Unit) {
+private fun ViewOption(title: String, description: String, preview: PantryView, selected: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -174,10 +177,12 @@ private fun ViewOption(title: String, description: String, selected: Boolean, on
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = selected, onClick = null)
             Spacer(Modifier.width(12.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(description, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             }
+            Spacer(Modifier.width(12.dp))
+            ViewPreviewIcon(preview)
         }
     }
 }

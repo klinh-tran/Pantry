@@ -40,6 +40,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import app.mypantry.fridge.ui.SettingsScreen
+import app.mypantry.fridge.ui.BackupReminderCard
+import app.mypantry.fridge.ui.room.RoomScreen
+import androidx.compose.foundation.layout.Column
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.ImageLoader
@@ -105,11 +108,22 @@ fun App(container: AppContainer) {
         )
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var roomFull by rememberSaveable { mutableStateOf(false) }
+    // Kitchen room on the Pantry tab: no search, list or floating "+ Add" (the room has its own).
+    val roomMode = !showSettings && tab == 0 && pantryView == PantryView.Room
+    val immersive = roomMode && roomFull // full-screen room: no top bar or tabs
+    if (immersive) {
+        NavigationEventHandler(
+            state = rememberNavigationEventState(NavigationEventInfo.None),
+            onBackCompleted = { roomFull = false },
+        )
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable(stateSaver = NullableItemFormSaver) { mutableStateOf<ItemForm?>(null) }
     val today by vm.today.collectAsStateWithLifecycle()
     val onEdit = { e: PantryEntry -> editing = e.toForm() }
     val onDelta = { e: PantryEntry, d: Double -> vm.adjustQty(e.stock.id, d) }
+    val startAdding = { vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); adding = true }
     val autoNow = autoTheme(today)
     val choice = themeChoice
     if (choice == null) { // settings not read yet: plain background, no theme flash
@@ -128,7 +142,7 @@ fun App(container: AppContainer) {
       Box(Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                TopAppBar(
+                if (!immersive) TopAppBar(
                     title = { Text(if (showSettings) "Settings" else tabs[tab].second) },
                     navigationIcon = {
                         if (showSettings) TextButton(onClick = { showSettings = false }) { Text("‹ Back") }
@@ -145,7 +159,7 @@ fun App(container: AppContainer) {
                 )
             },
             bottomBar = {
-                if (!showSettings) NavigationBar {
+                if (!showSettings && !immersive) NavigationBar {
                     tabs.forEachIndexed { i, (icon, label) ->
                         NavigationBarItem(
                             selected = tab == i, onClick = { tab = i },
@@ -156,7 +170,7 @@ fun App(container: AppContainer) {
                 }
             },
             floatingActionButton = {
-                if (!showSettings && tab != 2) ExtendedFloatingActionButton(onClick = { vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); adding = true }) { Text("+ Add") }
+                if (!showSettings && tab != 2 && !roomMode) ExtendedFloatingActionButton(onClick = startAdding) { Text("+ Add") }
             },
             snackbarHost = { undo?.let { u -> UndoBar(u, onUndo = { vm.undoUseUp(u.id) }) } },
         ) { padding ->
@@ -175,6 +189,17 @@ fun App(container: AppContainer) {
                             )
                         },
                     )
+                    roomMode -> Column {
+                        if (backupReminder && !roomFull) {
+                            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                BackupReminderCard(onBackUp = { showSettings = true }, onDismiss = vm::dismissBackupReminder)
+                            }
+                        }
+                        RoomScreen(
+                            entries, today, fullScreen = roomFull, onToggleFullScreen = { roomFull = !roomFull },
+                            onEdit = onEdit, onDelta = onDelta, onAdd = startAdding,
+                        )
+                    }
                     tab == 0 -> PantryScreen(
                         entries, pantryView, today, query, { query = it }, onEdit, onDelta,
                         showBackupReminder = backupReminder, onBackUp = { showSettings = true },

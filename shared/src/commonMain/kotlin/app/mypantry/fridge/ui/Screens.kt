@@ -102,7 +102,7 @@ fun PantryScreen(
                 if (groups.isNotEmpty()) PagesView(groups.values.toList(), today, query, onEdit, onDelta)
                 return@Column
             }
-            PantryView.Scroll -> Unit
+            PantryView.Scroll, PantryView.Room -> Unit // the room is drawn by App (RoomScreen)
         }
         LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             groups.forEach { (categoryId, group) ->
