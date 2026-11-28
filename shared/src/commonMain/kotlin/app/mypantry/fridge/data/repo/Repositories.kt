@@ -19,6 +19,7 @@ import app.mypantry.fridge.domain.Zone
 import app.mypantry.fridge.domain.homeFor
 import app.mypantry.fridge.domain.Placed
 import app.mypantry.fridge.domain.PutAwayLine
+import app.mypantry.fridge.domain.PutAwayPlan
 import app.mypantry.fridge.domain.RoomGeometry
 import app.mypantry.fridge.domain.clampShelfOrder
 import app.mypantry.fridge.domain.planDrop
@@ -164,8 +165,20 @@ internal fun normaliseAlias(raw: String) = SafeText.line(raw).trim().lowercase()
 data class LinePlace(val id: Long, val location: String?, val order: Long)
 /** A product's remembered home before a move (null = none). */
 data class HomeWas(val productId: Long, val home: String?)
-/** Everything a move or "Put away" changed, to put back. */
-data class PlacesSnapshot(val lines: List<LinePlace>, val homes: List<HomeWas>)
+/** Where "Put away" / "Reset room" left each line it moved. */
+private fun PutAwayPlan.afterPlaces() = places.map { (k, p) -> LinePlace(k, p.first.stored, p.second) }
+
+/**
+ * Everything a move or "Put away" changed, to put back: [lines] and [homes] as they were before,
+ * [after] and [homesAfter] as the action left them. Undo only goes ahead while the data still
+ * matches [after] / [homesAfter], so it never puts back stale places over a later change.
+ */
+data class PlacesSnapshot(
+    val lines: List<LinePlace>,
+    val homes: List<HomeWas>,
+    val after: List<LinePlace> = emptyList(),
+    val homesAfter: List<HomeWas> = emptyList(),
+)
 
 sealed interface MoveResult {
     /** Moved; [hiddenWithItem] > 0 when it went behind the zone's "+N" (that many there). */
@@ -236,7 +249,9 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
             products.setHome(product.id, zone)
             HomeWas(product.id, product.home)
         } else null
-        MoveResult.Moved(PlacesSnapshot(before, listOfNotNull(home)), plan.hiddenWithItem)
+        val after = changed.map { (k, order) -> LinePlace(k, zone.stored, order) }
+        val homesAfter = listOfNotNull(home?.let { HomeWas(it.productId, zone.stored) })
+        MoveResult.Moved(PlacesSnapshot(before, listOfNotNull(home), after, homesAfter), plan.hiddenWithItem)
     }
 
     /**
@@ -251,7 +266,7 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         val byId = rows.associateBy { it.id }
         val before = plan.places.keys.mapNotNull { k -> byId[k]?.let { LinePlace(it.id, it.location, it.shelfOrder) } }
         plan.places.forEach { (k, p) -> q.place(p.first.stored, p.second, k) }
-        PutAwayResult(PlacesSnapshot(before, emptyList()), plan.moved)
+        PutAwayResult(PlacesSnapshot(before, emptyList(), plan.afterPlaces()), plan.moved)
     }
 
     /**
@@ -268,13 +283,24 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         val before = plan.places.keys.mapNotNull { k -> byId[k]?.let { LinePlace(it.id, it.location, it.shelfOrder) } }
         plan.places.forEach { (k, p) -> q.place(p.first.stored, p.second, k) }
         db.productQueries.clearHomes()
-        PutAwayResult(PlacesSnapshot(before, homes.map { HomeWas(it.id, it.home) }), plan.moved)
+        PutAwayResult(
+            PlacesSnapshot(before, homes.map { HomeWas(it.id, it.home) }, plan.afterPlaces(), homes.map { HomeWas(it.id, null) }),
+            plan.moved,
+        )
     }
 
-    /** Undo for a move or "Put away": every line back where it was, and the remembered home as it was. Gone lines are skipped. */
-    fun restorePlaces(s: PlacesSnapshot, products: ProductRepo) = db.transaction {
+    /**
+     * Undo for a move, "Put away" or "Reset room": every line back where it was, and the remembered
+     * home as it was. Gone lines are skipped. False (and nothing changed) when anything the action
+     * touched has changed since, e.g. a later move saved first: putting it back would be stale.
+     */
+    fun restorePlaces(s: PlacesSnapshot, products: ProductRepo): Boolean = db.transactionWithResult {
+        val stale = s.after.any { a -> q.selectById(a.id).executeAsOneOrNull()?.let { it.location != a.location || it.shelfOrder != a.order } == true } ||
+            s.homesAfter.any { h -> products.byId(h.productId)?.let { it.home != h.home } == true }
+        if (stale) return@transactionWithResult false
         s.lines.forEach { l -> if (q.selectById(l.id).executeAsOneOrNull() != null) q.place(l.location, clampShelfOrder(l.order), l.id) }
         s.homes.forEach { h -> if (products.byId(h.productId) != null) products.setHome(h.productId, Zone.fromStored(h.home)?.takeIf { it != Zone.Bag }) }
+        true
     }
 
     /**

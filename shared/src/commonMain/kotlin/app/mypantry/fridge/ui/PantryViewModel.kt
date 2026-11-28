@@ -215,6 +215,9 @@ fun movedText(name: String?, zone: Zone, hiddenWithItem: Int): String =
     "Moved ${name?.takeIf { it.isNotBlank() } ?: "1 item"} to ${zone.title}" +
         (if (hiddenWithItem > 0) " (in +$hiddenWithItem more)" else "") + "."
 
+/** Undo refused: something it would put back was moved again after it. Nothing was changed. */
+const val UNDO_STALE_TEXT = "Can't undo: things were moved again since."
+
 /** A move that couldn't be saved: nothing changed and the tile is back where it was. */
 fun moveFailedText(name: String?): String = "Couldn't move ${name?.takeIf { it.isNotBlank() } ?: "it"}. Try again."
 
@@ -396,10 +399,11 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         pendingUndo = null
         p.timer?.cancel()
         _undo.value = null
+        // On the writer, so it runs after any move still being saved; refused if that move touched the same things.
         viewModelScope.launch(writer) {
             try {
-                c.stock.restorePlaces(a.snapshot, c.products)
-                noteChanges()
+                if (c.stock.restorePlaces(a.snapshot, c.products)) noteChanges()
+                else cheer(UNDO_STALE_TEXT)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 cheer("Couldn't put it back. Drag it there again.")
             }
