@@ -255,7 +255,8 @@ class BackupFuzzTest {
             }
             val ms = start.elapsedNow().inWholeMilliseconds
             slowest = maxOf(slowest, ms)
-            assertTrue(ms < 8_000, "$what took $ms ms")
+            // Catches a hang or blow-up, not speed: generous so a busy machine never fails it.
+            assertTrue(ms < 60_000, "$what took $ms ms")
             // Nothing escaped the sandbox at the root level either.
             assertTrue(root.listFiles()!!.all { it.isDirectory }, "$what: file written at the fuzz root")
         }

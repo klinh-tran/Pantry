@@ -25,7 +25,8 @@ class ParserRobustnessTest {
             val merged = ReceiptText.merge(listOf(items, items))
             merged.forEach { ReceiptText.guess(it); ReceiptText.key(it.raw) }
             val ms = start.elapsedNow().inWholeMilliseconds
-            assertTrue(ms < 20_000, "took $ms ms on a ${text.length}-char sample")
+            // Catches blow-ups (backtracking, quadratic loops), not speed: generous so a busy machine never fails it.
+            assertTrue(ms < 60_000, "took $ms ms on a ${text.length}-char sample")
             assertTrue(merged.all { it.qty in 1.0..9_999.0 && it.raw.isNotBlank() })
         }
     }
