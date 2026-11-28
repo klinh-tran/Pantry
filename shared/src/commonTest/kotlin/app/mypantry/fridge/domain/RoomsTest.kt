@@ -34,7 +34,7 @@ class RoomsTest {
     @Test fun packagingInTheVariantCounts() {
         assertEquals(Zone.Cupboard, suggestedHome(CategoryNames.CUPBOARD, "Chopped tomatoes", "Tinned 400g"))
         assertEquals(Zone.Freezer, suggestedHome(CategoryNames.FRUIT_VEG, "Peas", "Frozen 900g"))
-        assertEquals(Zone.Counter, suggestedHome(CategoryNames.CUPBOARD, "Chopped tomatoes")) // name alone: produce word wins
+        assertEquals(Zone.Counter, suggestedHome(CategoryNames.FRUIT_VEG, "Chopped tomatoes")) // produce category: the word decides
     }
 
     @Test fun foodWordsOnlyAsTheHeadNoun() {
@@ -48,6 +48,24 @@ class RoomsTest {
         assertEquals(Zone.Cupboard, home("Apple juice", CategoryNames.DRINKS)) // not counter for "apple"
         assertEquals(Zone.Fridge, home("Potato salad", CategoryNames.READY))
         assertEquals(Zone.Fridge, home("Rice pudding", CategoryNames.DAIRY))
+    }
+
+    @Test fun anExplicitCategoryDecidesOverFoodWords() {
+        assertEquals(Zone.Cupboard, home("Chopped tomatoes", CategoryNames.CUPBOARD))
+        assertEquals(Zone.Counter, home("Tomatoes", CategoryNames.FRUIT_VEG))
+        assertEquals(Zone.Counter, home("Bananas", CategoryNames.FRUIT_VEG))
+        assertEquals(Zone.Counter, home("Sourdough bread", CategoryNames.BAKERY))
+        assertEquals(Zone.Counter, home("Bananas", CategoryNames.OTHER))
+        assertEquals(Zone.Counter, home("Bananas", "My shelf")) // unknown category
+        assertEquals(Zone.Counter, home("Bananas", null))
+        assertEquals(Zone.Freezer, home("Bananas", CategoryNames.FROZEN))
+        assertEquals(Zone.Fridge, home("Mashed potato", CategoryNames.READY))
+        assertEquals(Zone.Fridge, home("Garlic bread", CategoryNames.DAIRY))
+        assertEquals(Zone.Fridge, home("Onion", CategoryNames.MEAT_FISH))
+        assertEquals(Zone.Cupboard, home("Banana", CategoryNames.SNACKS))
+        assertEquals(Zone.Cupboard, home("Apple", CategoryNames.DRINKS))
+        assertEquals(Zone.Freezer, home("Frozen bananas", CategoryNames.CUPBOARD)) // (a) still first
+        assertEquals(Zone.Cupboard, home("Tinned potatoes", CategoryNames.FRUIT_VEG)) // (b) still second
     }
 
     @Test fun drinks() {

@@ -55,7 +55,9 @@ private fun List<String>.endsWithAny(phrases: List<List<String>>): Boolean {
  * deterministic. Order: (a) frozen / ice cream / ice lolly → freezer; (b) tin, tinned, can,
  * canned, jar, dried → cupboard; (c) food words, only as the last word (the head noun, so
  * "apple juice" and "potato salad" fall through): under-counter (onions, potatoes…), counter
- * (bread, bananas, apples…), cupboard (pasta, rice…); (d) the category (an unknown category or
+ * (bread, bananas, apples…), cupboard (pasta, rice…), and only when the category is Fruit & veg,
+ * Bakery, Other or unknown: any other explicit category ("Chopped tomatoes" in Cupboard) decides
+ * the zone itself; (d) the category (an unknown category or
  * "Other" uses the category the name suggests); (e) cupboard. Drinks go to the cupboard unless
  * the name says fresh, smoothie or chilled.
  *
@@ -69,16 +71,21 @@ fun suggestedHome(categoryName: String?, name: String, variant: String = ""): Zo
     val allWords = words + FoodWords.tokens(variant)
     if (allWords.hasAny(freezerWords)) return Zone.Freezer
     if (allWords.hasAny(packedWords)) return Zone.Cupboard
-    if (words.endsWithAny(underCounterWords)) return Zone.UnderCounter
-    if (words.endsWithAny(counterWords)) return Zone.Counter
-    if (words.endsWithAny(cupboardWords)) return Zone.Cupboard
-    val category = categoryName?.trim()?.takeIf { it in categoryHomes && it != CategoryNames.OTHER }
-        ?: suggestCategory(name)
+    val explicit = categoryName?.trim()?.takeIf { it in categoryHomes }
+    if (explicit == null || explicit in foodWordCategories) {
+        if (words.endsWithAny(underCounterWords)) return Zone.UnderCounter
+        if (words.endsWithAny(counterWords)) return Zone.Counter
+        if (words.endsWithAny(cupboardWords)) return Zone.Cupboard
+    }
+    val category = explicit?.takeIf { it != CategoryNames.OTHER } ?: suggestCategory(name)
     if (category == CategoryNames.DRINKS) {
         return if (words.hasAny(chilledDrinkWords)) Zone.Fridge else Zone.Cupboard
     }
     return categoryHomes[category] ?: Zone.Cupboard
 }
+
+/** Categories too broad to place by themselves, so (c)'s food words decide (unknown categories too). */
+private val foodWordCategories = setOf(CategoryNames.FRUIT_VEG, CategoryNames.BAKERY, CategoryNames.OTHER)
 
 /** (d): the usual place for each seed category. */
 private val categoryHomes: Map<String, Zone> = mapOf(
