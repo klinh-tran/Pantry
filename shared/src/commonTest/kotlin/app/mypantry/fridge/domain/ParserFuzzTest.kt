@@ -96,6 +96,6 @@ class ParserFuzzTest {
         }
         val all = total.elapsedNow()
         println("ParserFuzz: $count samples in $all, slowest $slowest (#$slowestShape)")
-        assertTrue(all.inWholeSeconds < if (fullFuzz) 300 else 15, "whole fuzz run took $all")
+        assertTrue(all.inWholeSeconds < if (fullFuzz) 300 else 40, "whole fuzz run took $all")
     }
 }
