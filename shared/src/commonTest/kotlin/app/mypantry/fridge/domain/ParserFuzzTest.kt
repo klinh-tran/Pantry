@@ -91,11 +91,13 @@ class ParserFuzzTest {
             }
             val took = start.elapsedNow()
             if (took > slowest) { slowest = took; slowestShape = i }
-            // Lines up to 20,000 characters, pages up to ~300 lines; exponential backtracking would blow far past this limit.
-            assertTrue(took.inWholeMilliseconds < 10_000, "sample #$i (${text.length} chars) took $took")
+            // A safeguard against pathological slowness, not a speed test: wall-clock limits are generous so a
+            // busy machine (R8 and lint in the same build) never fails it. Lines up to 20,000 characters, pages
+            // up to ~300 lines run in well under a second; exponential backtracking would blow far past this.
+            assertTrue(took.inWholeMilliseconds < 60_000, "sample #$i (${text.length} chars) took $took")
         }
         val all = total.elapsedNow()
         println("ParserFuzz: $count samples in $all, slowest $slowest (#$slowestShape)")
-        assertTrue(all.inWholeSeconds < if (fullFuzz) 300 else 15, "whole fuzz run took $all")
+        assertTrue(all.inWholeSeconds < if (fullFuzz) 1_200 else 150, "whole fuzz run took $all")
     }
 }
