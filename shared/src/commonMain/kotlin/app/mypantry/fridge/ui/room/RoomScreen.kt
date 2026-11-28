@@ -23,6 +23,11 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.traversalIndex
 import app.mypantry.fridge.domain.homeFor
 import app.mypantry.fridge.domain.zoneAt
+import app.mypantry.fridge.domain.GestureEnd
+import app.mypantry.fridge.domain.Pinch
+import app.mypantry.fridge.domain.RoomGesture
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -224,6 +229,13 @@ private class RoomDrag {
     var droppedId by mutableStateOf<Long?>(null)
     var dropFrom: Offset? = null
     fun hides(id: Long) = tile?.entry?.stock?.id == id || settlingId == id || droppedId == id
+    /** The touch in progress, so pausing the screen can cancel it. */
+    var gesture: RoomGesture? = null
+    /** The screen paused (Home, a call, the app going to the background): a lifted item goes back, nothing moves. */
+    fun cancel() {
+        gesture?.cancel()
+        tile = null
+    }
 }
 
 /** What a finger landed on, in the room's own gesture handling (tiles, "+N" and close strips have no clickable). */
@@ -254,6 +266,7 @@ fun RoomScreen(
     var sheetZone by rememberSaveable { mutableStateOf<String?>(null) }
     val reduced = rememberReducedMotion()
     val drag = remember { RoomDrag() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { drag.cancel() }
     val hover by remember { derivedStateOf { drag.hoverZone() } }
     // Hovering a closed door while dragging opens it.
     LaunchedEffect(hover) {
@@ -424,76 +437,75 @@ private suspend fun PointerInputScope.roomGestures(drag: RoomDrag, scale: Float,
         val start = design(down.position)
         val hit = input().hit(start)
         if (hit != null) down.consume()
-        var lifted = false
-        var moved = false
-        var pinchFrom = 0f
-        var pinchDone = false
+        val g = RoomGesture(onTile = hit is RoomHit.Tile, hasTarget = hit != null, pinchIn = PINCH_IN, pinchOut = PINCH_OUT)
+        drag.gesture = g
         var last = down.uptimeMillis
         fun lift(at: Offset) {
             val t = (hit as? RoomHit.Tile)?.tile ?: return
             drag.grab = start - Offset(t.slot.x, t.slot.y)
             drag.pos = at
             drag.tile = t
-            lifted = true
         }
         try {
             while (true) {
-                val waitHold = hit is RoomHit.Tile && !lifted && !moved && pinchFrom == 0f
-                val ev = if (waitHold) withTimeoutOrNull((down.uptimeMillis + HOLD_MS - last).coerceAtLeast(1)) { awaitPointerEvent() }
+                val ev = if (g.waitingForHold) withTimeoutOrNull((down.uptimeMillis + HOLD_MS - last).coerceAtLeast(1)) { awaitPointerEvent() }
                 else awaitPointerEvent()
-                if (ev == null) { lift(start); continue } // held still: lift
+                if (ev == null) { if (g.held()) lift(start); continue } // held still: lift
                 last = ev.changes.maxOf { it.uptimeMillis }
                 val pressed = ev.changes.filter { it.pressed }
                 if (pressed.size >= 2) {
-                    if (lifted) { drag.tile = null; lifted = false } // two fingers never move food
-                    moved = true
-                    val dist = (pressed[0].position - pressed[1].position).getDistance()
-                    if (pinchFrom == 0f) pinchFrom = dist.coerceAtLeast(1f)
-                    else if (!pinchDone) {
-                        val r = dist / pinchFrom
-                        if (r > PINCH_IN) { pinchDone = true; input().onPinch(true) }
-                        else if (r < PINCH_OUT) { pinchDone = true; input().onPinch(false) }
-                    }
+                    val pinch = g.fingers((pressed[0].position - pressed[1].position).getDistance())
+                    drag.tile = null // two fingers never move food: it goes back
+                    pinch?.let { input().onPinch(it == Pinch.Enter) }
                     ev.changes.forEach { it.consume() }
                     continue
                 }
                 if (pressed.isEmpty()) {
                     val end = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.first()
-                    if (lifted) {
-                        val p = design(end.position)
-                        val t = drag.tile
-                        val zone = zoneAt(p.x, p.y)
-                        if (t != null && zone != null && !(zone == t.zone && t.slot.contains(p.x, p.y))) {
-                            drag.settlingId = t.entry.stock.id
-                            drag.dropFrom = p - drag.grab
-                            drag.droppedId = t.entry.stock.id
-                            input().onMove(t.entry, zone, p.x, p.y)
+                    val systemCancel = RoomGesture.isSystemCancel(
+                        end.isConsumed, end.uptimeMillis, end.previousUptimeMillis, end.position == end.previousPosition,
+                    )
+                    when (g.release(systemCancel)) {
+                        GestureEnd.Drop -> {
+                            val p = design(end.position)
+                            val t = drag.tile
+                            val zone = zoneAt(p.x, p.y)
+                            if (t != null && zone != null && !(zone == t.zone && t.slot.contains(p.x, p.y))) {
+                                drag.settlingId = t.entry.stock.id
+                                drag.dropFrom = p - drag.grab
+                                drag.droppedId = t.entry.stock.id
+                                input().onMove(t.entry, zone, p.x, p.y)
+                            }
+                            drag.tile = null
+                            end.consume()
                         }
-                        drag.tile = null
-                        lifted = false
-                        end.consume()
-                    } else if (!moved && pinchFrom == 0f && hit != null) {
-                        val i = input()
-                        when (hit) {
-                            is RoomHit.Tile -> i.onEdit(hit.tile.entry)
-                            is RoomHit.More -> i.onMore(hit.zone)
-                            is RoomHit.Strip -> i.onToggle(hit.zone)
+                        GestureEnd.Tap -> {
+                            val i = input()
+                            when (hit) {
+                                is RoomHit.Tile -> i.onEdit(hit.tile.entry)
+                                is RoomHit.More -> i.onMore(hit.zone)
+                                is RoomHit.Strip -> i.onToggle(hit.zone)
+                                null -> Unit
+                            }
+                            end.consume()
                         }
-                        end.consume()
+                        GestureEnd.Nothing -> drag.tile = null // cancelled: the item goes back, nothing is saved
                     }
                     break
                 }
-                if (pinchFrom != 0f) continue // a finger left over from a pinch does nothing
+                if (g.pinching || g.cancelled) continue // a finger left over from a pinch or a cancel does nothing
                 val ch = pressed.first()
                 val p = design(ch.position)
-                if (!lifted && !moved && (p - start).getDistance() * density * scale > viewConfiguration.touchSlop) {
-                    moved = true
-                    if (hit is RoomHit.Tile) lift(p)
-                }
-                if (lifted) { drag.pos = p; ch.consume() }
+                if (g.moved((p - start).getDistance() * density * scale, viewConfiguration.touchSlop)) lift(p)
+                if (g.lifted) { drag.pos = p; ch.consume() }
             }
         } finally {
-            if (lifted) drag.tile = null // cancelled (e.g. the screen went away): nothing moves
+            // Normal end, or cancelled (the screen went away, rotated or folded): nothing more moves.
+            g.cancel()
+            if (drag.gesture === g) {
+                drag.gesture = null
+                drag.tile = null
+            }
         }
     }
 }
