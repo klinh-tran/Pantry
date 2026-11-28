@@ -22,6 +22,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationEventHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import app.mypantry.fridge.ui.iconTextSize
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
@@ -138,7 +139,7 @@ fun App(container: AppContainer) {
                             TextButton(
                                 onClick = { showSettings = true },
                                 modifier = Modifier.semantics { contentDescription = "Settings" },
-                            ) { Text("⚙️", fontSize = 22.sp, modifier = Modifier.clearAndSetSemantics {}) }
+                            ) { Text("⚙️", fontSize = iconTextSize(22.dp), modifier = Modifier.clearAndSetSemantics {}) }
                         }
                     },
                 )
@@ -146,7 +147,11 @@ fun App(container: AppContainer) {
             bottomBar = {
                 if (!showSettings) NavigationBar {
                     tabs.forEachIndexed { i, (icon, label) ->
-                        NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Text(icon) }, label = { Text(label) })
+                        NavigationBarItem(
+                            selected = tab == i, onClick = { tab = i },
+                            icon = { Text(icon, fontSize = iconTextSize(16.dp), modifier = Modifier.clearAndSetSemantics {}) },
+                            label = { Text(label) },
+                        )
                     }
                 }
             },

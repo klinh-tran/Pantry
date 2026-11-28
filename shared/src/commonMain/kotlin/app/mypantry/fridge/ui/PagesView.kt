@@ -143,7 +143,7 @@ private fun ArrowButton(glyph: String, description: String, enabled: Boolean, on
         onClick = onClick, enabled = enabled,
         modifier = Modifier.size(width = 60.dp, height = 48.dp).semantics { contentDescription = description },
         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-    ) { Text(glyph, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clearAndSetSemantics {}) }
+    ) { Text(glyph, fontSize = iconTextSize(24.dp), fontWeight = FontWeight.ExtraBold, modifier = Modifier.clearAndSetSemantics {}) }
 }
 
 /**

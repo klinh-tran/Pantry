@@ -374,7 +374,7 @@ private fun ReviewLines(
                     }
                 }
             }
-            OutlinedButton(onClick = onAddLine, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("+ Add a missing line") }
+            OutlinedButton(onClick = onAddLine, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("+ Add a missing line") }
         }
         Surface(tonalElevation = 2.dp) {
             Button(

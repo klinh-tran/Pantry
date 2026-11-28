@@ -40,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -96,20 +98,31 @@ fun UseByChip(daysLeft: Int?) {
     }
 }
 
+/**
+ * Size for a symbol drawn as text that works as an icon (−, +, ‹, ›, ⚙️, tab emoji). Icons don't
+ * grow with the system font size (Material icons don't either), so at 200% they still fit their
+ * 48 dp buttons; at the default font size this is exactly [size].
+ */
+@Composable
+fun iconTextSize(size: Dp): TextUnit = with(LocalDensity.current) { size.toSp() }
+
+/** Font size from which item cards put the stepper under the name, so a long name still fits (e.g. 200%). */
+const val LARGE_FONT_SCALE = 1.5f
+
 @Composable
 fun Stepper(value: String, label: String, onMinus: () -> Unit, onPlus: () -> Unit, minusEnabled: Boolean = true) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         FilledTonalIconButton(
             onClick = onMinus, enabled = minusEnabled,
             modifier = Modifier.size(48.dp).semantics { contentDescription = "Decrease $label" },
-        ) { Text("−", fontSize = 20.sp, modifier = Modifier.clearAndSetSemantics {}) }
+        ) { Text("−", fontSize = iconTextSize(20.dp), modifier = Modifier.clearAndSetSemantics {}) }
         Text(
             value, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(min = 44.dp).padding(horizontal = 4.dp),
         )
         FilledTonalIconButton(
             onClick = onPlus, modifier = Modifier.size(48.dp).semantics { contentDescription = "Increase $label" },
-        ) { Text("+", fontSize = 20.sp, modifier = Modifier.clearAndSetSemantics {}) }
+        ) { Text("+", fontSize = iconTextSize(20.dp), modifier = Modifier.clearAndSetSemantics {}) }
     }
 }
 
@@ -132,21 +145,30 @@ fun ItemCard(entry: PantryEntry, today: LocalDate, onClick: () -> Unit, onDelta:
         val v = t.value
         scaleX = poofScale(v); scaleY = poofScale(v); alpha = poofAlpha(v)
     }
+    // Large system font: the stepper goes under the text, and names may use two lines.
+    val large = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+    val lines = if (large) 2 else 1
+    val qty = entry.stock.qty
+    val stepper = @Composable {
+        Stepper(formatQty(qty), entry.product.name, onMinus = { onDelta(-1.0) }, onPlus = { onDelta(1.0) }, minusEnabled = qty > 0)
+    }
     Card(Modifier.fillMaxWidth().then(poofMod).clickable(onClickLabel = "Edit ${entry.product.name}", onClick = onClick)) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            ItemImage(entry.product.officialImageUrl, entry.stock.userPhotoPath, entry.categoryEmoji, showOwnPhoto = entry.stock.showOwnPhoto)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(entry.product.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = entry.subtitle()
-                if (sub.isNotEmpty()) {
-                    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ItemImage(entry.product.officialImageUrl, entry.stock.userPhotoPath, entry.categoryEmoji, showOwnPhoto = entry.stock.showOwnPhoto)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(entry.product.name, fontWeight = FontWeight.SemiBold, maxLines = lines, overflow = TextOverflow.Ellipsis)
+                    val sub = entry.subtitle()
+                    if (sub.isNotEmpty()) {
+                        Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = lines, overflow = TextOverflow.Ellipsis)
+                    }
+                    UseByChip(entry.stock.daysLeft(today))
                 }
-                UseByChip(entry.stock.daysLeft(today))
+                if (!large) stepper()
             }
-            val qty = entry.stock.qty
-            Stepper(formatQty(qty), entry.product.name, onMinus = { onDelta(-1.0) }, onPlus = { onDelta(1.0) }, minusEnabled = qty > 0)
+            if (large) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) { stepper() }
         }
     }
 }
