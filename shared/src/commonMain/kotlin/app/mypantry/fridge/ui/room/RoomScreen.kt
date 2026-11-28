@@ -188,8 +188,8 @@ private val doors = listOf(
 /** Zones with doors; the counter and bag are open. Like the demo, the fridge starts open. */
 private val doorZones = listOf(Zone.Cupboard, Zone.Fridge, Zone.Freezer, Zone.UnderCounter)
 
-/** Door hinge time (ROOM_SPEC: ~0.2 s) with the demo's curve, cubic-bezier(.3,.7,.3,1). */
-private const val DOOR_MS = 200
+/** Door hinge time and curve, as in the demo: transform .5s cubic-bezier(.3,.7,.3,1); the face fades in half that (.25s). */
+private const val DOOR_MS = 500
 private val DoorEasing = CubicBezierEasing(0.3f, 0.7f, 0.3f, 1f)
 /** CSS "ease", the demo's tile slide. */
 private val CssEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)

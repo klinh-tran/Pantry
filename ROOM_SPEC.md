@@ -19,7 +19,7 @@ Zones (name, x, y, w, h, shelves' top y):
 Items are 48 px drawn icons or product photos, spaced 54 px apart on a shelf, with a quantity badge when qty > 1.
 
 ## Behaviour
-- Tap a door to open it (hinge animation, ~0.2 s); tap the door edge to close. Fridge door shows a small peek of what is inside and the count of "eat soon" items. Reduced-motion: no animation.
+- Tap a door to open it (hinge animation, 0.5 s with the curve cubic-bezier(.3,.7,.3,1)); tap the door edge to close. Fridge door shows a small peek of what is inside and the count of "eat soon" items. Reduced-motion: no animation.
 - **Drag an item** (pointer down, move, up): it lifts (scale 1.15, slight tilt), follows the finger, and drops onto the nearest shelf with a free slot in the zone under the finger. Dropping outside any zone, or on a full zone, snaps it back.
 - Hovering a closed zone while dragging opens its door.
 - While dragging: the item's **suggested home** zone glows green; the zone under the finger glows orange if it is not the home.
