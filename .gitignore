@@ -32,3 +32,15 @@ keystore.properties
 google-services.json
 # Backup zips (exported pantry backups, safety copies)
 *.zip
+
+# Signing keys and certificates (never commit)
+*.p12
+*.pfx
+*.pem
+*.key
+*.p8
+*.der
+*.crt
+*.cer
+*.pk8
+*.x509.pem

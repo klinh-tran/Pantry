@@ -289,4 +289,10 @@ class RoomLayoutTest {
         assertEquals(order.sorted(), order) // name, door, then slots shelf by shelf, left to right; zone after zone
         assertEquals(order.size, order.toSet().size)
     }
+
+    @Test fun moveMessages() {
+        assertEquals("Moved Milk to Cupboard (in +3 more).", app.mypantry.fridge.ui.movedText("Milk", Zone.Cupboard, 3))
+        assertEquals("Couldn't move Milk. Try again.", app.mypantry.fridge.ui.moveFailedText("Milk"))
+        assertEquals("Couldn't move it. Try again.", app.mypantry.fridge.ui.moveFailedText(" "))
+    }
 }

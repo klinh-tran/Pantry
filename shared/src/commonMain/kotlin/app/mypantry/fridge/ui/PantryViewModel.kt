@@ -215,6 +215,9 @@ fun movedText(name: String?, zone: Zone, hiddenWithItem: Int): String =
     "Moved ${name?.takeIf { it.isNotBlank() } ?: "1 item"} to ${zone.title}" +
         (if (hiddenWithItem > 0) " (in +$hiddenWithItem more)" else "") + "."
 
+/** A move that couldn't be saved: nothing changed and the tile is back where it was. */
+fun moveFailedText(name: String?): String = "Couldn't move ${name?.takeIf { it.isNotBlank() } ?: "it"}. Try again."
+
 /** Backup screen state. The checked backup is kept here, so Confirm never re-reads the file. */
 sealed interface BackupUi {
     data object Idle : BackupUi
@@ -413,10 +416,11 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         val name = entries.value.firstOrNull { it.stock.id == stockId }?.product?.name
         viewModelScope.launch {
             val r = withContext(writer) {
-                runCatching { c.stock.moveToSpot(stockId, zone, c.products, x, y) }.getOrNull()
-                    .also { if (it is MoveResult.Moved) noteChanges() }
+                runCatching { c.stock.moveToSpot(stockId, zone, c.products, x, y) }
+                    .also { if (it.getOrNull() is MoveResult.Moved) noteChanges() }
             }
-            if (r is MoveResult.Moved) offer(movedText(name, zone, r.hiddenWithItem), UndoAction.Places(r.snapshot))
+            r.onSuccess { if (it is MoveResult.Moved) offer(movedText(name, zone, it.hiddenWithItem), UndoAction.Places(it.snapshot)) }
+                .onFailure { if (it is CancellationException) throw it else cheer(moveFailedText(name)) }
         }
     }
 

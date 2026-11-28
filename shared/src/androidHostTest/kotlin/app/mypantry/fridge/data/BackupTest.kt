@@ -574,6 +574,39 @@ class BackupTest {
         assertTrue(b.db.productQueries.selectAllProducts().executeAsList().all { it.home == null }) // "bag" and "garage" dropped
     }
 
+    @Test fun hostileRoomValuesInAnAddToExistingImportAreIgnoredOrClamped() {
+        val a = Phone().apply { fill() }
+        val zip = a.rezip(a.backup.exportZip(now), { root ->
+            root.mapRows("stock") { i, r ->
+                when (i) {
+                    0 -> r.with("location", JsonPrimitive("attic")).with("shelfOrder", JsonPrimitive(-5))
+                    1 -> r.with("location", JsonPrimitive("fridge")).with("shelfOrder", JsonPrimitive(Long.MIN_VALUE))
+                    2 -> r.with("location", JsonPrimitive("FREEZER")).with("shelfOrder", JsonPrimitive(Long.MAX_VALUE))
+                    else -> r.with("location", JsonPrimitive("freezer")).with("shelfOrder", JsonPrimitive(9_000_000_000L))
+                }
+            }.mapRows("products") { i, r -> r.with("home", JsonPrimitive(if (i == 0) "bag" else "garage")) }
+        })
+        // This phone already has bananas, kept on the counter by the user, and its own milk line.
+        val b = Phone()
+        val bananas = b.products.insert("Bananas", b.cat("Fruit & veg"))
+        b.products.setHome(bananas, Zone.Counter)
+        val milk = b.products.insert("Oat drink", b.cat("Drinks"))
+        val own = b.stock.add(milk, today)
+        b.stock.moveToSpot(own, Zone.Fridge, b.products)
+        val ownBefore = b.stock.all().single()
+
+        b.backup.import(b.parseOk(zip), ImportMode.Merge, now)
+        val lines = b.stock.all()
+        assertEquals(5, lines.size)
+        assertTrue(lines.all { it.location in setOf("cupboard", "fridge", "freezer", "counter", "under-counter", "bag") }, lines.toString())
+        assertTrue(lines.all { it.shelfOrder in 0..10_000 }, lines.toString())
+        assertEquals(ownBefore, lines.first { it.id == own }) // the phone's own line is untouched
+        val homes = b.db.productQueries.selectAllProducts().executeAsList().associate { it.name to it.home }
+        assertEquals("counter", homes["Bananas"]) // the user's own choice wins over the file
+        assertEquals("fridge", homes["Oat drink"])
+        assertTrue(homes.values.none { it == "bag" || it == "garage" }, homes.toString())
+    }
+
     @Test fun aRoomFieldOfTheWrongTypeRejectsTheFileAndChangesNothing() {
         val a = Phone().apply { fill() }
         val bad = a.rezip(a.backup.exportZip(now), { it.editFirst("stock", "shelfOrder", JsonPrimitive("first")) })
