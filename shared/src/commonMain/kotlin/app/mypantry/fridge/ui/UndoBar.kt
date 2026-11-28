@@ -17,14 +17,15 @@ import androidx.compose.ui.unit.dp
 /** "Used up Milk. Undo", shown for a few seconds after "Use up" (the view model times it). */
 @Composable
 fun UndoBar(undo: UndoUi, onUndo: () -> Unit) {
+    // A message only (e.g. "Everything is already in its place."): no Undo button.
     val cs = MaterialTheme.colorScheme
     Snackbar(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(18.dp),
         containerColor = cs.inverseSurface,
         contentColor = cs.inverseOnSurface,
-        action = {
+        action = if (!undo.canUndo) null else ({
             TextButton(onClick = onUndo) { Text("Undo", fontWeight = FontWeight.ExtraBold, color = cs.primaryContainer) }
-        },
+        }),
     ) { Text(undo.text, fontWeight = FontWeight.SemiBold) }
 }

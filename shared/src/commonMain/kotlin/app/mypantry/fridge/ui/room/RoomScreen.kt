@@ -1,5 +1,26 @@
 package app.mypantry.fridge.ui.room
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import app.mypantry.fridge.domain.homeFor
+import app.mypantry.fridge.domain.zoneAt
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -112,6 +133,9 @@ private object Kitchen {
     val Steel = Brush.linearGradient(listOf(Color(0xFF4A525A), Color(0xFF2A2F34)), start = Offset.Zero, end = Offset(0.94f * 200, 0.34f * 200))
     val Handle = listOf(Color(0xFF7F878D), Color(0xFFE8ECEF), Color(0xFF7F878D))
     val Label = Color(0xFFFFFAF0).copy(alpha = 0.92f)
+    val HomeGlow = Color(0xFF4C8C5A)
+    val HomeGlowFill = Color(0x2E6EAA78)
+    val HoverGlowFill = Color(0x1FD9694F)
 }
 
 /** Where a box sits in the 390 x 844 design space (1 design px = 1 dp before scaling). */
@@ -144,21 +168,63 @@ private val doors = listOf(
 /** Zones with doors; the counter and bag are open. Like the demo, the fridge starts open. */
 private val doorZones = listOf(Zone.Cupboard, Zone.Fridge, Zone.Freezer, Zone.UnderCounter)
 
+/** The real-size button bar ("Put away", "+ Add"), placed just under the shopping bag. */
+private const val BAR_DP = 56f
+
+/** Long press before a tile lifts without moving (ms). */
+private const val HOLD_MS = 300L
+
+/** Pinch: spread past this (ratio of finger distance) enters full screen; pinch in below [PINCH_OUT] leaves. */
+private const val PINCH_IN = 1.35f
+private const val PINCH_OUT = 0.72f
+
+/** The item being dragged; [pos] is the finger in design px. Read in layer lambdas, so a move redraws only the ghost. */
+@Stable
+private class RoomDrag {
+    var tile by mutableStateOf<RoomTile?>(null)
+    var pos by mutableStateOf(Offset.Zero)
+    var grab = Offset.Zero
+    /** Dropped, waiting for the database: hidden in its old slot so it doesn't flash back. */
+    var settlingId by mutableStateOf<Long?>(null)
+    fun hoverZone(): Zone? = if (tile == null) null else zoneAt(pos.x, pos.y)
+    fun hides(id: Long) = tile?.entry?.stock?.id == id || settlingId == id
+}
+
+/** What a finger landed on, in the room's own gesture handling (tiles, "+N" and close strips have no clickable). */
+private sealed interface RoomHit {
+    data class Tile(val tile: RoomTile) : RoomHit
+    data class More(val zone: Zone) : RoomHit
+    data class Strip(val zone: Zone) : RoomHit
+}
+
 /**
  * The kitchen room (ROOM_SPEC.md): the demo's 390 x 844 room, scaled as one piece to fit the
- * space it gets (shape kept, nothing clipped, taps scale with it). Look only for now: tap a door to
- * open or close it, tap an item to edit it, "+N" lists a full zone. Dragging comes later.
+ * space it gets (shape kept, nothing clipped, taps scale with it), with "Put away" and "+ Add"
+ * at real size under the bag. Tap a door to open or close it, tap an item to edit it, hold or
+ * drag an item to move it, "+N" lists a full zone, pinch to go full screen and back.
  */
 @Composable
 fun RoomScreen(
     entries: List<PantryEntry>, today: LocalDate, fullScreen: Boolean,
     onToggleFullScreen: () -> Unit, onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit, onAdd: () -> Unit,
+    onMove: (PantryEntry, Zone, Float?, Float?) -> Unit, onPutAway: () -> Unit,
+    coachSeen: Boolean?, onCoachDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val layout = remember(entries, today) { roomLayout(entries, today) }
     var open by rememberSaveable { mutableStateOf(listOf(Zone.Fridge.stored)) }
     var sheetZone by rememberSaveable { mutableStateOf<String?>(null) }
     val reduced = rememberReducedMotion()
+    val drag = remember { RoomDrag() }
+    val hover by remember { derivedStateOf { drag.hoverZone() } }
+    // Hovering a closed door while dragging opens it.
+    LaunchedEffect(hover) {
+        val z = hover ?: return@LaunchedEffect
+        if (z in doorZones && z.stored !in open) { delay(250); open = open + z.stored }
+    }
+    // A dropped item shows again once the room has its new place (or after a moment, if nothing changed).
+    LaunchedEffect(layout) { drag.settlingId = null }
+    LaunchedEffect(drag.settlingId) { if (drag.settlingId != null) { delay(800); drag.settlingId = null } }
 
     Column(modifier.fillMaxSize()) {
         if (!fullScreen) {
@@ -168,29 +234,34 @@ fun RoomScreen(
                 modifier = Modifier.padding(start = 20.dp, bottom = 4.dp),
             )
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
-            val scale = RoomGeometry.fitScale(maxWidth.value, maxHeight.value)
-            val roomW = (RoomGeometry.WIDTH * scale).dp
-            val roomH = (RoomGeometry.HEIGHT * scale).dp
-            Box(Modifier.size(roomW, roomH).clipToBounds()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val scale = RoomGeometry.fitScaleWithBar(maxWidth.value, maxHeight.value, BAR_DP)
+            Box(Modifier.align(Alignment.TopCenter).size((RoomGeometry.WIDTH * scale).dp, (RoomGeometry.HEIGHT * scale).dp).clipToBounds()) {
                 ScaledRoom(scale) {
                     Room(
                         layout, isOpen = { it.stored in open },
                         onToggle = { z -> open = if (z.stored in open) open - z.stored else open + z.stored },
-                        animate = !reduced, onEdit = onEdit, onMore = { sheetZone = it.stored },
+                        animate = !reduced, drag = drag, hover = hover, scale = scale,
+                        onEdit = onEdit, onMore = { sheetZone = it.stored }, onMove = onMove,
+                        onPinch = { enter -> if (enter != fullScreen) onToggleFullScreen() },
                     )
                 }
                 // Controls at real size on top of the room: always 48 dp, whatever the room's scale.
                 FullScreenButton(fullScreen, onToggleFullScreen, Modifier.align(Alignment.TopEnd).padding(4.dp))
-                val floorMid = (RoomGeometry.HEIGHT - 31f) * scale
-                AddPill(onAdd, Modifier.align(Alignment.TopCenter).offset(y = minOf(floorMid.dp - 24.dp, roomH - 48.dp)))
             }
+            // Under the bag's bottom edge (the scale leaves room for it), so it never covers the bag.
+            RoomBar(
+                onPutAway = { open = doorZones.map { it.stored }; onPutAway() }, onAdd = onAdd,
+                modifier = Modifier.align(Alignment.TopCenter).offset(y = (RoomGeometry.BAG_BOTTOM * scale).dp + 4.dp),
+            )
+            if (coachSeen == false) CoachCard(onCoachDone, Modifier.matchParentSize())
         }
     }
 
     Zone.fromStored(sheetZone)?.let { zone ->
         ZoneSheet(zone, layout.overflow(zone)?.all ?: layout.inZone(zone).map { it.entry }, today,
-            onDismiss = { sheetZone = null }, onEdit = { sheetZone = null; onEdit(it) }, onDelta = onDelta)
+            onDismiss = { sheetZone = null }, onEdit = { sheetZone = null; onEdit(it) }, onDelta = onDelta,
+            onMove = { e, z -> onMove(e, z, null, null) })
     }
 }
 
@@ -210,9 +281,16 @@ private fun ScaledRoom(scale: Float, content: @Composable () -> Unit) {
 @Composable
 private fun Room(
     layout: RoomLayout, isOpen: (Zone) -> Boolean, onToggle: (Zone) -> Unit, animate: Boolean,
-    onEdit: (PantryEntry) -> Unit, onMore: (Zone) -> Unit,
+    drag: RoomDrag, hover: Zone?, scale: Float,
+    onEdit: (PantryEntry) -> Unit, onMore: (Zone) -> Unit, onMove: (PantryEntry, Zone, Float?, Float?) -> Unit,
+    onPinch: (Boolean) -> Unit,
 ) {
-    Box(Modifier.size(RoomGeometry.WIDTH.dp, RoomGeometry.HEIGHT.dp).background(Kitchen.Wall)) {
+    // The gesture loop lives as long as the room; it reads the latest of these (a door opening mid-drag mustn't restart it).
+    val now = rememberUpdatedState(RoomInput(layout, isOpen, onToggle, onEdit, onMore, onMove, onPinch))
+    Box(
+        Modifier.size(RoomGeometry.WIDTH.dp, RoomGeometry.HEIGHT.dp).background(Kitchen.Wall)
+            .pointerInput(scale) { roomGestures(drag, scale) { now.value } },
+    ) {
         Furniture(bagCount = layout.inZone(Zone.Bag).size + (layout.overflow(Zone.Bag)?.hidden ?: 0))
         // One door node each (so the hinge animates both ways): open doors sit under the food,
         // squashed to their hinge with an edge strip that closes them; closed doors cover their zone.
@@ -222,13 +300,119 @@ private fun Room(
             if (o) CloseStrip(d, first = doors.first { it.zone == d.zone } == d, onToggle)
         }
         layout.tiles.forEach { t ->
-            key(t.entry.stock.id) { ItemTile(t, hiddenBehindDoor = t.zone in doorZones && !isOpen(t.zone), onEdit) }
+            key(t.entry.stock.id) {
+                ItemTile(t, hiddenBehindDoor = t.zone in doorZones && !isOpen(t.zone), drag, onEdit, onMove)
+            }
         }
         layout.overflows.forEach { o ->
             MoreChip(o.zone, o.hidden, o.slot, hiddenBehindDoor = o.zone in doorZones && !isOpen(o.zone)) { onMore(o.zone) }
         }
+        drag.tile?.let { t ->
+            val home = homeFor(t.entry.product.home, t.entry.categoryName, t.entry.product.name, t.entry.product.variant)
+            Glow(home, Kitchen.HomeGlow, Kitchen.HomeGlowFill)
+            if (hover != null && hover != home) Glow(hover, Kitchen.Alert, Kitchen.HoverGlowFill)
+            key(t.entry.stock.id) { DraggedTile(t, drag, lift = animate) }
+        }
     }
 }
+
+/** The latest room state and callbacks, for the gesture loop. */
+private class RoomInput(
+    val layout: RoomLayout, val isOpen: (Zone) -> Boolean, val onToggle: (Zone) -> Unit,
+    val onEdit: (PantryEntry) -> Unit, val onMore: (Zone) -> Unit,
+    val onMove: (PantryEntry, Zone, Float?, Float?) -> Unit, val onPinch: (Boolean) -> Unit,
+) {
+    fun visible(z: Zone) = z !in doorZones || isOpen(z)
+    fun hit(p: Offset): RoomHit? {
+        layout.tiles.firstOrNull { visible(it.zone) && it.slot.contains(p.x, p.y) }?.let { return RoomHit.Tile(it) }
+        layout.overflows.firstOrNull { visible(it.zone) && it.slot.contains(p.x, p.y) }?.let { return RoomHit.More(it.zone) }
+        doors.firstOrNull { isOpen(it.zone) && it.closeStrip.contains(p.x, p.y) }?.let { return RoomHit.Strip(it.zone) }
+        return null
+    }
+}
+
+/**
+ * Tap, hold-or-drag and pinch, in one place so they never fight: one finger on a tile lifts it
+ * after [HOLD_MS] or once it moves past the touch slop, then follows the finger and drops in the
+ * zone under it (outside every zone it just goes back). A second finger cancels any drag and
+ * pinches instead (at most one full-screen change per gesture). Positions are in design px.
+ */
+private suspend fun PointerInputScope.roomGestures(drag: RoomDrag, scale: Float, input: () -> RoomInput) {
+    fun design(o: Offset) = Offset(o.x / density, o.y / density)
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val start = design(down.position)
+        val hit = input().hit(start)
+        if (hit != null) down.consume()
+        var lifted = false
+        var moved = false
+        var pinchFrom = 0f
+        var pinchDone = false
+        var last = down.uptimeMillis
+        fun lift(at: Offset) {
+            val t = (hit as? RoomHit.Tile)?.tile ?: return
+            drag.grab = start - Offset(t.slot.x, t.slot.y)
+            drag.pos = at
+            drag.tile = t
+            lifted = true
+        }
+        try {
+            while (true) {
+                val waitHold = hit is RoomHit.Tile && !lifted && !moved && pinchFrom == 0f
+                val ev = if (waitHold) withTimeoutOrNull((down.uptimeMillis + HOLD_MS - last).coerceAtLeast(1)) { awaitPointerEvent() }
+                else awaitPointerEvent()
+                if (ev == null) { lift(start); continue } // held still: lift
+                last = ev.changes.maxOf { it.uptimeMillis }
+                val pressed = ev.changes.filter { it.pressed }
+                if (pressed.size >= 2) {
+                    if (lifted) { drag.tile = null; lifted = false } // two fingers never move food
+                    moved = true
+                    val dist = (pressed[0].position - pressed[1].position).getDistance()
+                    if (pinchFrom == 0f) pinchFrom = dist.coerceAtLeast(1f)
+                    else if (!pinchDone) {
+                        val r = dist / pinchFrom
+                        if (r > PINCH_IN) { pinchDone = true; input().onPinch(true) }
+                        else if (r < PINCH_OUT) { pinchDone = true; input().onPinch(false) }
+                    }
+                    ev.changes.forEach { it.consume() }
+                    continue
+                }
+                if (pressed.isEmpty()) {
+                    val end = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.first()
+                    if (lifted) {
+                        val p = design(end.position)
+                        val t = drag.tile
+                        val zone = zoneAt(p.x, p.y)
+                        if (t != null && zone != null && !(zone == t.zone && t.slot.contains(p.x, p.y))) { drag.settlingId = t.entry.stock.id; input().onMove(t.entry, zone, p.x, p.y) }
+                        drag.tile = null
+                        lifted = false
+                        end.consume()
+                    } else if (!moved && pinchFrom == 0f && hit != null) {
+                        val i = input()
+                        when (hit) {
+                            is RoomHit.Tile -> i.onEdit(hit.tile.entry)
+                            is RoomHit.More -> i.onMore(hit.zone)
+                            is RoomHit.Strip -> i.onToggle(hit.zone)
+                        }
+                        end.consume()
+                    }
+                    break
+                }
+                if (pinchFrom != 0f) continue // a finger left over from a pinch does nothing
+                val ch = pressed.first()
+                val p = design(ch.position)
+                if (!lifted && !moved && (p - start).getDistance() * density * scale > viewConfiguration.touchSlop) {
+                    moved = true
+                    if (hit is RoomHit.Tile) lift(p)
+                }
+                if (lifted) { drag.pos = p; ch.consume() }
+            }
+        } finally {
+            if (lifted) drag.tile = null // cancelled (e.g. the screen went away): nothing moves
+        }
+    }
+}
+
 
 /** Everything that doesn't move: the cupboard, fridge, freezer, counter, under-counter cupboard, bag and floor. */
 @Composable
@@ -350,14 +534,14 @@ private fun FridgeDisplay(layout: RoomLayout, modifier: Modifier) {
     }
 }
 
-/** The hinge-edge strip of an open door: tap to close (under the food, so items always win). */
+/** The hinge-edge strip of an open door: tap to close (the room's gestures handle the tap; items always win). */
 @Composable
 private fun CloseStrip(d: Door, first: Boolean, onToggle: (Zone) -> Unit) {
     val label = "Close ${d.zone.title}"
     Box(
         Modifier.zIndex(0.5f).at(d.closeStrip).then(
-            if (first) Modifier.clickable(onClickLabel = label, role = Role.Button) { onToggle(d.zone) }.semantics { contentDescription = label }
-            else Modifier.clickable { onToggle(d.zone) }.clearAndSetSemantics {},
+            if (first) Modifier.semantics { contentDescription = label; role = Role.Button; onClick(label) { onToggle(d.zone); true } }
+            else Modifier.clearAndSetSemantics {},
         ),
     )
 }
@@ -371,18 +555,34 @@ internal fun tileDescription(t: RoomTile): String = buildList {
     if (t.soon) add("eat soon")
 }.joinToString(", ")
 
-/** An item on a shelf. Its hit area is its whole slot; slots never overlap (RoomGeometry). */
+/**
+ * An item on a shelf. Its hit area is its whole slot (slots never overlap, RoomGeometry); taps and
+ * drags are handled by the room. TalkBack: double tap edits, actions move it ("Move to Fridge"…).
+ */
 @Composable
-private fun ItemTile(t: RoomTile, hiddenBehindDoor: Boolean, onEdit: (PantryEntry) -> Unit) {
+private fun ItemTile(t: RoomTile, hiddenBehindDoor: Boolean, drag: RoomDrag, onEdit: (PantryEntry) -> Unit, onMove: (PantryEntry, Zone, Float?, Float?) -> Unit) {
     val desc = tileDescription(t)
+    val id = t.entry.stock.id
     Box(
-        Modifier.zIndex(1f).at(t.slot).then(
-            if (hiddenBehindDoor) Modifier.clearAndSetSemantics {}
-            else Modifier.clickable(onClickLabel = "Edit", role = Role.Button) { onEdit(t.entry) }.clearAndSetSemantics {
-                contentDescription = desc; role = Role.Button
-            },
-        ),
-    ) {
+        Modifier.zIndex(1f).at(t.slot)
+            .graphicsLayer { alpha = if (drag.hides(id)) 0f else 1f } // read while drawing: lifting redraws, no recomposition
+            .then(
+                if (hiddenBehindDoor) Modifier.clearAndSetSemantics {}
+                else Modifier.clearAndSetSemantics {
+                    contentDescription = desc
+                    role = Role.Button
+                    onClick("Edit") { onEdit(t.entry); true }
+                    customActions = Zone.entries.filter { it != t.zone }.map { z ->
+                        CustomAccessibilityAction("Move to ${z.title}") { onMove(t.entry, z, null, null); true }
+                    }
+                },
+            ),
+    ) { TileFace(t) }
+}
+
+@Composable
+private fun TileFace(t: RoomTile) {
+    Box(Modifier.size(RoomGeometry.SLOT_W.dp, RoomGeometry.SLOT_H.dp)) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
             FoodPicture(t.entry, 46.dp, photos = true)
             Text(
@@ -401,6 +601,42 @@ private fun ItemTile(t: RoomTile, hiddenBehindDoor: Boolean, onEdit: (PantryEntr
             ) { Text(formatQty(t.entry.stock.qty), color = Color.White, fontSize = iconTextSize(11.dp), fontWeight = FontWeight.ExtraBold) }
         }
     }
+}
+
+/** The lifted item, following the finger: 1.15x with a slight tilt (none with reduced motion). Only its layer moves. */
+@Composable
+private fun DraggedTile(t: RoomTile, drag: RoomDrag, lift: Boolean) {
+    val up = remember { Animatable(if (lift) 0f else 1f) }
+    LaunchedEffect(Unit) { if (lift) up.animateTo(1f, tween(120)) }
+    Box(
+        Modifier.zIndex(6f).size(RoomGeometry.SLOT_W.dp, RoomGeometry.SLOT_H.dp).clearAndSetSemantics {}.graphicsLayer {
+            translationX = (drag.pos.x - drag.grab.x).dp.toPx()
+            translationY = (drag.pos.y - drag.grab.y).dp.toPx()
+            if (lift) {
+                val k = up.value
+                scaleX = 1f + 0.15f * k; scaleY = 1f + 0.15f * k
+                rotationZ = -4f * k
+                shadowElevation = 10.dp.toPx() * k
+                shape = RoundedCornerShape(12.dp); clip = false
+            }
+        },
+    ) { TileFace(t) }
+}
+
+/** A zone's dashed glow while dragging: green = where the item usually goes, orange = under the finger. */
+@Composable
+private fun Glow(zone: Zone, line: Color, fill: Color) {
+    val r = RoomGeometry.spec(zone).area
+    Box(
+        Modifier.zIndex(4f).at(r).clearAndSetSemantics {}.drawBehind {
+            val radius = CornerRadius(14.dp.toPx())
+            drawRoundRect(fill, cornerRadius = radius)
+            drawRoundRect(
+                line, cornerRadius = radius,
+                style = Stroke(3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 6.dp.toPx()))),
+            )
+        },
+    )
 }
 
 /**
@@ -429,14 +665,14 @@ private fun FoodPicture(e: PantryEntry, size: Dp, photos: Boolean) {
     }
 }
 
-/** "+N" in a full zone's last slot: opens the list of everything in that zone. */
+/** "+N" in a full zone's last slot: opens the list of everything in that zone (the room's gestures handle the tap). */
 @Composable
 private fun MoreChip(zone: Zone, hidden: Int, slot: Rect, hiddenBehindDoor: Boolean, onClick: () -> Unit) {
     val desc = "$hidden more in ${zone.title}. Show all"
     Box(
         Modifier.zIndex(1f).at(slot).then(
             if (hiddenBehindDoor) Modifier.clearAndSetSemantics {}
-            else Modifier.clickable(role = Role.Button, onClick = onClick).clearAndSetSemantics { contentDescription = desc; role = Role.Button },
+            else Modifier.clearAndSetSemantics { contentDescription = desc; role = Role.Button; onClick { onClick(); true } },
         ),
         contentAlignment = Alignment.Center,
     ) {
@@ -464,22 +700,58 @@ private fun FullScreenButton(fullScreen: Boolean, onClick: () -> Unit, modifier:
     ) { Image(rememberVectorPainter(if (fullScreen) shrinkIcon else expandIcon), contentDescription = null, modifier = Modifier.size(22.dp)) }
 }
 
-/** "+ Add" on the floor strip (the list's floating button is hidden in room mode). */
+/** "Put away" and "+ Add" at real size (the list's floating button is hidden in room mode). */
 @Composable
-private fun AddPill(onAdd: () -> Unit, modifier: Modifier) {
-    Box(
-        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(Kitchen.Ink)
-            .clickable(role = Role.Button, onClick = onAdd).padding(horizontal = 22.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text("+ Add", color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge) }
+private fun RoomBar(onPutAway: () -> Unit, onAdd: () -> Unit, modifier: Modifier) {
+    Row(modifier.height(48.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Pill("Put away", dark = false, onPutAway)
+        Pill("+ Add", dark = true, onAdd)
+    }
 }
 
-/** Everything in one zone (opened from "+N"), as the usual item cards: tap to edit, −/+ to count. */
+@Composable
+private fun Pill(text: String, dark: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        Modifier.heightIn(min = 48.dp).clip(shape).background(if (dark) Kitchen.Ink else Color.White)
+            .border(2.dp, Kitchen.Ink, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = if (dark) Color.White else Kitchen.Ink, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge) }
+}
+
+/** First visit: "Your kitchen", shown once ([ROOM_COACH_KEY]); blocks the room until "Got it". */
+@Composable
+private fun CoachCard(onDone: () -> Unit, modifier: Modifier) {
+    Box(
+        modifier.background(Color(0x8C3A2F26))
+            .clickable(interactionSource = null, indication = null, onClick = {}).clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.padding(16.dp).widthIn(max = 300.dp).background(Color.White, RoundedCornerShape(22.dp))
+                .verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Your kitchen", color = Kitchen.Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.semantics { heading() })
+            listOf("Tap a door to open it.", "Drag food onto any shelf.", "A green glow shows where it usually goes.").forEach {
+                Text("•  $it", color = Kitchen.Ink, style = MaterialTheme.typography.bodyLarge)
+            }
+            Box(
+                Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                    .background(Kitchen.Ink).clickable(role = Role.Button, onClick = onDone),
+                contentAlignment = Alignment.Center,
+            ) { Text("Got it", color = Color.White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+}
+
+/** Everything in one zone (opened from "+N"), as the usual item cards: tap to edit, −/+ to count, "Move to…". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ZoneSheet(
     zone: Zone, items: List<PantryEntry>, today: LocalDate, onDismiss: () -> Unit,
-    onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit,
+    onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit, onMove: (PantryEntry, Zone) -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -492,9 +764,14 @@ private fun ZoneSheet(
         )
         LazyColumn(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            items(items, key = { it.stock.id }) { e -> ItemCard(e, today, onClick = { onEdit(e) }, onDelta = { onDelta(e, it) }) }
+            items(items, key = { it.stock.id }) { e ->
+                Column {
+                    ItemCard(e, today, onClick = { onEdit(e) }, onDelta = { onDelta(e, it) })
+                    MoveToButton(zone, e.product.name, onMove = { onMove(e, it) }, modifier = Modifier.align(Alignment.End))
+                }
+            }
         }
     }
 }

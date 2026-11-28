@@ -364,6 +364,15 @@ class BackupTest {
         assertTrue(keys.none { it in app.mypantry.fridge.domain.BackupReminder.KEYS }, keys.toString())
     }
 
+    @Test fun roomCoachCardStateStaysOnThePhone() {
+        val a = Phone().apply { fill() }
+        a.settings.put(app.mypantry.fridge.domain.ROOM_COACH_KEY, "1")
+        a.settings.put(app.mypantry.fridge.domain.PantryView.key, "room")
+        val keys = a.parseOk(a.backup.exportZip(now)).file.settings.map { it.key }.toSet()
+        assertFalse(app.mypantry.fridge.domain.ROOM_COACH_KEY in keys, keys.toString())
+        assertTrue(app.mypantry.fridge.domain.PantryView.key in keys) // the view choice is backed up
+    }
+
     @Test fun exportWithoutPhotosKeepsAllDataAndRestores() {
         val a = Phone().apply { fill() }
         a.photos.sizes["/photos/own.jpg"] = BackupLimits.MAX_PHOTO_BYTES + 1

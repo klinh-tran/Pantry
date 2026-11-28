@@ -17,6 +17,12 @@ import app.mypantry.fridge.domain.SaveResult
 import app.mypantry.fridge.domain.MAX_SHELF_ORDER
 import app.mypantry.fridge.domain.Zone
 import app.mypantry.fridge.domain.homeFor
+import app.mypantry.fridge.domain.Placed
+import app.mypantry.fridge.domain.PutAwayLine
+import app.mypantry.fridge.domain.RoomGeometry
+import app.mypantry.fridge.domain.clampShelfOrder
+import app.mypantry.fridge.domain.planDrop
+import app.mypantry.fridge.domain.planPutAway
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -154,6 +160,22 @@ private fun requireStock(qty: Double, useByDays: Long?, unit: String? = null, no
 internal fun normaliseAlias(raw: String) = SafeText.line(raw).trim().lowercase().replace(Regex("\\s+"), " ")
 
 /** A used-up line and the streak and saved count before it, so "Undo" can put everything back. */
+/** Where a line was (for undo). */
+data class LinePlace(val id: Long, val location: String?, val order: Long)
+/** A product's remembered home before a move (null = none). */
+data class HomeWas(val productId: Long, val home: String?)
+/** Everything a move or "Put away" changed, to put back. */
+data class PlacesSnapshot(val lines: List<LinePlace>, val homes: List<HomeWas>)
+
+sealed interface MoveResult {
+    /** Moved; [hiddenWithItem] > 0 when it went behind the zone's "+N" (that many there). */
+    data class Moved(val snapshot: PlacesSnapshot, val hiddenWithItem: Int) : MoveResult
+    data object Unchanged : MoveResult
+    data object Gone : MoveResult
+}
+
+data class PutAwayResult(val snapshot: PlacesSnapshot, val moved: Int)
+
 data class UsedUp(val line: StockItem, val streakBefore: String?, val savedBefore: String?, val streak: Streak)
 
 class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContext = Dispatchers.IO) {
@@ -190,6 +212,52 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         q.place(zone.stored, shelfOrder ?: nextShelfOrder(zone), id)
         if (zone != Zone.Bag) products.setHome(line.productId, zone)
         true
+    }
+
+    /**
+     * The user dropped item [id] in [zone] at ([x], [y]) in room design px, or chose "Move to…"
+     * (no point: the end of the zone). Uses [planDrop] on the zone as stored, so the item lands
+     * where the room showed it; a full zone takes it behind "+N". Renumbers the zone's orders and
+     * remembers [zone] as the product's home (never the bag). One transaction.
+     */
+    fun moveToSpot(id: Long, zone: Zone, products: ProductRepo, x: Float? = null, y: Float? = null): MoveResult = db.transactionWithResult {
+        val line = q.selectById(id).executeAsOneOrNull() ?: return@transactionWithResult MoveResult.Gone
+        val rows = q.inZone(zone.stored).executeAsList().map { Placed(it.id, it.shelfOrder) }
+        val plan = planDrop(RoomGeometry.spec(zone), rows, id, x, y)
+        val current = rows.associate { it.id to it.order }
+        val changed = plan.orders.filter { (k, v) -> k == id && line.location != zone.stored || current[k] != v }
+        if (changed.isEmpty()) return@transactionWithResult MoveResult.Unchanged
+        val before = changed.keys.mapNotNull { k ->
+            (if (k == id) line else q.selectById(k).executeAsOneOrNull())?.let { LinePlace(it.id, it.location, it.shelfOrder) }
+        }
+        changed.forEach { (k, order) -> q.place(zone.stored, order, k) }
+        val product = products.byId(line.productId)
+        val home = if (zone != Zone.Bag && product != null && product.home != zone.stored) {
+            products.setHome(product.id, zone)
+            HomeWas(product.id, product.home)
+        } else null
+        MoveResult.Moved(PlacesSnapshot(before, listOfNotNull(home)), plan.hiddenWithItem)
+    }
+
+    /**
+     * "Put away": every item to its product's remembered home, else its suggested home, joining
+     * the end of that zone. Doesn't change any remembered home (a suggestion isn't the user's
+     * choice). Null when everything is already in its place. One transaction.
+     */
+    fun putAway(): PutAwayResult? = db.transactionWithResult {
+        val rows = q.allPlaces().executeAsList()
+        val plan = planPutAway(rows.map { PutAwayLine(it.id, Zone.fromStored(it.location), it.shelfOrder, homeFor(it.home, it.categoryName, it.name, it.variant)) })
+        if (plan.moved == 0) return@transactionWithResult null
+        val byId = rows.associateBy { it.id }
+        val before = plan.places.keys.mapNotNull { k -> byId[k]?.let { LinePlace(it.id, it.location, it.shelfOrder) } }
+        plan.places.forEach { (k, p) -> q.place(p.first.stored, p.second, k) }
+        PutAwayResult(PlacesSnapshot(before, emptyList()), plan.moved)
+    }
+
+    /** Undo for a move or "Put away": every line back where it was, and the remembered home as it was. Gone lines are skipped. */
+    fun restorePlaces(s: PlacesSnapshot, products: ProductRepo) = db.transaction {
+        s.lines.forEach { l -> if (q.selectById(l.id).executeAsOneOrNull() != null) q.place(l.location, clampShelfOrder(l.order), l.id) }
+        s.homes.forEach { h -> if (products.byId(h.productId) != null) products.setHome(h.productId, Zone.fromStored(h.home)?.takeIf { it != Zone.Bag }) }
     }
 
     /**

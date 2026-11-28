@@ -14,6 +14,10 @@ import app.mypantry.fridge.domain.UseByEdit
 import app.mypantry.fridge.data.backup.BackupContents
 import app.mypantry.fridge.data.backup.BackupException
 import app.mypantry.fridge.data.repo.UsedUp
+import app.mypantry.fridge.data.repo.MoveResult
+import app.mypantry.fridge.data.repo.PlacesSnapshot
+import app.mypantry.fridge.domain.Zone
+import app.mypantry.fridge.domain.ROOM_COACH_KEY
 import app.mypantry.fridge.domain.BackupReminder
 import app.mypantry.fridge.data.backup.PhotosTooBigException
 import app.mypantry.fridge.data.backup.ImportMode
@@ -203,8 +207,13 @@ const val UNUSED_PHOTO_AGE_MS = 24L * 60 * 60 * 1000
 /** How long "Undo" is offered after "Use up". */
 const val UNDO_MS = 5_000L
 
-/** The undo snackbar. */
-data class UndoUi(val id: Long, val text: String)
+/** The undo snackbar; without [canUndo] it is just a message (same place, same time). */
+data class UndoUi(val id: Long, val text: String, val canUndo: Boolean = true)
+
+/** "Moved Milk to Cupboard (in +3 more)." */
+fun movedText(name: String?, zone: Zone, hiddenWithItem: Int): String =
+    "Moved ${name?.takeIf { it.isNotBlank() } ?: "1 item"} to ${zone.title}" +
+        (if (hiddenWithItem > 0) " (in +$hiddenWithItem more)" else "") + "."
 
 /** Backup screen state. The checked backup is kept here, so Confirm never re-reads the file. */
 sealed interface BackupUi {
@@ -330,17 +339,27 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
 
     // ---------- Undo ----------
 
-    /** The latest "Use up", undoable until its timer ends. Main thread only. */
-    private class PendingUndo(val ui: UndoUi, val used: UsedUp, var timer: Job? = null)
+    /** What an undo puts back. */
+    private sealed interface UndoAction {
+        class UseUp(val used: UsedUp) : UndoAction
+        class Places(val snapshot: PlacesSnapshot) : UndoAction
+        data object None : UndoAction // a message only
+    }
+
+    /** The latest undoable action ("Use up", a move, "Put away"), until its timer ends. Main thread only. */
+    private class PendingUndo(val ui: UndoUi, val action: UndoAction, var timer: Job? = null)
     @kotlin.concurrent.Volatile private var pendingUndo: PendingUndo? = null
     private var undoSeq = 0L
     private val _undo = MutableStateFlow<UndoUi?>(null)
     /** The snackbar ("Used up Milk. Undo"), or null. */
     val undo: StateFlow<UndoUi?> = _undo.asStateFlow()
 
-    private fun offerUndo(used: UsedUp, name: String?) {
+    private fun offerUndo(used: UsedUp, name: String?) =
+        offer(if (name.isNullOrBlank()) "Used up 1 item." else "Used up $name.", UndoAction.UseUp(used))
+
+    private fun offer(text: String, action: UndoAction) {
         pendingUndo?.let { finishUndo(it) } // one at a time: the previous one can't be undone any more
-        val p = PendingUndo(UndoUi(++undoSeq, if (name.isNullOrBlank()) "Used up 1 item." else "Used up $name."), used)
+        val p = PendingUndo(UndoUi(++undoSeq, text, canUndo = action != UndoAction.None), action)
         pendingUndo = p
         _undo.value = p.ui
         p.timer = viewModelScope.launch { delay(UNDO_MS); finishUndo(p) }
@@ -352,21 +371,83 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         pendingUndo = null
         p.timer?.cancel()
         if (_undo.value?.id == p.ui.id) _undo.value = null
-        val photo = p.used.line.userPhotoPath
-        io { deletePhotoIfUnused(current(photo)) }
+        val a = p.action
+        if (a is UndoAction.UseUp) {
+            val photo = a.used.line.userPhotoPath
+            io { deletePhotoIfUnused(current(photo)) }
+        }
     }
 
-    /** Puts the used-up item back with its quantity, photo, dates and brand/flavour, and the streak as it was. */
-    fun undoUseUp(id: Long) {
+    /** The snackbar's "Undo". */
+    fun undo(id: Long) {
+        when (pendingUndo?.takeIf { it.ui.id == id }?.action) {
+            is UndoAction.UseUp -> undoUseUp(id)
+            is UndoAction.Places -> undoPlaces(id)
+            else -> Unit
+        }
+    }
+
+    private fun undoPlaces(id: Long) {
         val p = pendingUndo?.takeIf { it.ui.id == id } ?: return
+        val a = p.action as? UndoAction.Places ?: return
         pendingUndo = null
         p.timer?.cancel()
         _undo.value = null
         viewModelScope.launch(writer) {
             try {
-                c.stock.undoUseUp(p.used, c.settings, photoPath = current(p.used.line.userPhotoPath))
+                c.stock.restorePlaces(a.snapshot, c.products)
+                noteChanges()
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                deletePhotoIfUnused(current(p.used.line.userPhotoPath))
+                cheer("Couldn't put it back. Drag it there again.")
+            }
+        }
+    }
+
+    // ---------- Kitchen room ----------
+
+    /**
+     * Moves an item in the room: dropped at ([x], [y]) design px, or with no point ("Move to…")
+     * to the end of [zone]. Offers Undo; nothing happens if it's already there.
+     */
+    fun moveItem(stockId: Long, zone: Zone, x: Float? = null, y: Float? = null) {
+        val name = entries.value.firstOrNull { it.stock.id == stockId }?.product?.name
+        viewModelScope.launch {
+            val r = withContext(writer) {
+                runCatching { c.stock.moveToSpot(stockId, zone, c.products, x, y) }.getOrNull()
+                    .also { if (it is MoveResult.Moved) noteChanges() }
+            }
+            if (r is MoveResult.Moved) offer(movedText(name, zone, r.hiddenWithItem), UndoAction.Places(r.snapshot))
+        }
+    }
+
+    /** "Put away": everything to its home, one Undo for all of it; if nothing moves, just says so. */
+    fun putAway() {
+        viewModelScope.launch {
+            val r = withContext(writer) { runCatching { c.stock.putAway() }.also { if (it.getOrNull() != null) noteChanges() } }
+            r.onSuccess { done ->
+                if (done == null) offer("Everything is already in its place.", UndoAction.None)
+                else offer(if (done.moved == 1) "Put away 1 item." else "Put away ${done.moved} items.", UndoAction.Places(done.snapshot))
+            }.onFailure { cheer("Couldn't put things away. Nothing was changed.") }
+        }
+    }
+
+    /** Whether the "Your kitchen" card has been dismissed; null while loading (then it isn't shown). */
+    val roomCoachSeen: StateFlow<Boolean?> = c.settings.observe(ROOM_COACH_KEY).map { it == "1" }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    fun dismissRoomCoach() = io { c.settings.put(ROOM_COACH_KEY, "1") }
+
+    /** Puts the used-up item back with its quantity, photo, dates and brand/flavour, and the streak as it was. */
+    fun undoUseUp(id: Long) {
+        val p = pendingUndo?.takeIf { it.ui.id == id } ?: return
+        val used = (p.action as? UndoAction.UseUp)?.used ?: return
+        pendingUndo = null
+        p.timer?.cancel()
+        _undo.value = null
+        viewModelScope.launch(writer) {
+            try {
+                c.stock.undoUseUp(used, c.settings, photoPath = current(used.line.userPhotoPath))
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                deletePhotoIfUnused(current(used.line.userPhotoPath))
                 cheer("Couldn't put it back. Add it again with + Add.")
             }
         }
@@ -567,7 +648,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     /** The photo of the item that can still be undone (read on the writer, set on main: a stale read only keeps a file). */
-    private val undoPhoto: String? get() = pendingUndo?.used?.line?.userPhotoPath
+    private val undoPhoto: String? get() = (pendingUndo?.action as? UndoAction.UseUp)?.used?.line?.userPhotoPath
 
     /**
      * Photos the shrink pass moved this session (original -> smaller copy). A form opened before the

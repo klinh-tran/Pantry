@@ -31,6 +31,7 @@ import app.mypantry.fridge.domain.ThemeChoice
 import app.mypantry.fridge.domain.autoTheme
 import app.mypantry.fridge.domain.daysLeft
 import app.mypantry.fridge.domain.moodFor
+import app.mypantry.fridge.domain.roomZone
 import app.mypantry.fridge.ui.FallingEffects
 import app.mypantry.fridge.ui.Mascot
 import app.mypantry.fridge.ui.rememberReducedMotion
@@ -172,7 +173,7 @@ fun App(container: AppContainer) {
             floatingActionButton = {
                 if (!showSettings && tab != 2 && !roomMode) ExtendedFloatingActionButton(onClick = startAdding) { Text("+ Add") }
             },
-            snackbarHost = { undo?.let { u -> UndoBar(u, onUndo = { vm.undoUseUp(u.id) }) } },
+            snackbarHost = { undo?.let { u -> UndoBar(u, onUndo = { vm.undo(u.id) }) } },
         ) { padding ->
             Box(Modifier.padding(padding)) {
               CompositionLocalProvider(LocalPoofingId provides poofingId) {
@@ -195,9 +196,12 @@ fun App(container: AppContainer) {
                                 BackupReminderCard(onBackUp = { showSettings = true }, onDismiss = vm::dismissBackupReminder)
                             }
                         }
+                        val coachSeen by vm.roomCoachSeen.collectAsStateWithLifecycle()
                         RoomScreen(
                             entries, today, fullScreen = roomFull, onToggleFullScreen = { roomFull = !roomFull },
                             onEdit = onEdit, onDelta = onDelta, onAdd = startAdding,
+                            onMove = { e, z, x, y -> vm.moveItem(e.stock.id, z, x, y) }, onPutAway = vm::putAway,
+                            coachSeen = coachSeen, onCoachDone = vm::dismissRoomCoach,
                         )
                     }
                     tab == 0 -> PantryScreen(
@@ -244,6 +248,9 @@ fun App(container: AppContainer) {
                 onSave = { if (vm.save(it)) editing = null },
                 onUseUp = { vm.useUp(it, animate = motion); editing = null },
                 readText = vm::readPhotoText,
+                // Kitchen room only: where it is now and "Move to…" (moves at once, with Undo).
+                place = if (pantryView == PantryView.Room) form.stockId?.let { id -> entries.firstOrNull { it.stock.id == id }?.roomZone() } else null,
+                onMoveTo = form.stockId?.let { id -> { z: app.mypantry.fridge.domain.Zone -> vm.moveItem(id, z) } },
             )
         }
     }

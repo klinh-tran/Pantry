@@ -69,6 +69,9 @@ fun EditSheet(
     readText: (suspend (String) -> String?)? = null,
     /** True when [initial] arrives with a fresh photo to read (Add flow → Photo of an item). */
     readInitialPhoto: Boolean = false,
+    /** Kitchen room: where the item is now and "Move to…" (moves at once, with Undo); null = not shown. */
+    place: app.mypantry.fridge.domain.Zone? = null,
+    onMoveTo: ((app.mypantry.fridge.domain.Zone) -> Unit)? = null,
 ) {
     var camera by rememberSaveable { mutableStateOf(false) }
     var f by rememberSaveable(initial, stateSaver = ItemFormSaver) { mutableStateOf(initial) }
@@ -203,6 +206,16 @@ fun EditSheet(
                     modifier = Modifier.weight(1f),
                 )
                 if (date != null) TextButton(onClick = { f = f.withUseBy(UseByEdit(null, null)) }) { Text("Clear") }
+            }
+
+            if (place != null && onMoveTo != null && f.stockId != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "In the kitchen: ${place.title}", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                    )
+                    app.mypantry.fridge.ui.room.MoveToButton(place, f.name, onMoveTo)
+                }
             }
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

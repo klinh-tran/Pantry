@@ -96,3 +96,12 @@ UPDATE StockItem SET location = :location, shelfOrder = :shelfOrder WHERE id = :
 
 replacePhoto:
 UPDATE StockItem SET userPhotoPath = :newPath WHERE userPhotoPath = :oldPath;
+
+inZone:
+SELECT id, shelfOrder FROM StockItem WHERE location = ?;
+
+allPlaces:
+SELECT s.id, s.productId, s.location, s.shelfOrder, p.name, p.variant, p.home, c.name AS categoryName
+FROM StockItem s
+JOIN Product p ON p.id = s.productId
+JOIN Category c ON c.id = p.categoryId;

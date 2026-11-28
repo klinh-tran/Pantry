@@ -145,4 +145,115 @@ class RoomLayoutTest {
         assertEquals("room", PantryView.Room.stored)
         assertEquals(PantryView.Scroll, PantryView.fromStored("kitchen"))
     }
+
+    // ---------- R3: shelves, drop targets, renumbering, Put away ----------
+
+    private val counter = RoomGeometry.spec(Zone.Counter) // 2 shelves x 3, tops 290 / 376
+    private val bag = RoomGeometry.spec(Zone.Bag) // 1 shelf x 3
+    private fun p(id: Long, order: Long) = Placed(id, order)
+    private fun ids(a: ZoneArrangement<Placed>) = a.shelves.map { s -> s.map { it.id } } to a.hidden.map { it.id }
+    private fun arrange(spec: RoomGeometry.ZoneSpec, vararg items: Placed) = arrangeZone(spec, items.toList(), Placed::order, Placed::id)
+
+    @Test fun olderFlatOrdersSpillDownLikeBefore() {
+        // R1/R2 orders 0, 1, 2… all ask for the top shelf: they fill it, then the next.
+        val a = arrange(counter, p(1, 0), p(2, 1), p(3, 2), p(4, 3), p(5, 4))
+        assertEquals(listOf(listOf(1L, 2L, 3L), listOf(4L, 5L)) to emptyList<Long>(), ids(a))
+    }
+
+    @Test fun ordersChooseTheShelf() {
+        val a = arrange(counter, p(1, 1000), p(2, 0), p(3, 1001))
+        assertEquals(listOf(listOf(2L), listOf(1L, 3L)) to emptyList<Long>(), ids(a))
+        // A full lower shelf sends the rest up to the nearest shelf with room.
+        val b = arrange(counter, p(1, 1000), p(2, 1001), p(3, 1002), p(4, 1003))
+        assertEquals(listOf(listOf(4L), listOf(1L, 2L, 3L)) to emptyList<Long>(), ids(b))
+        // Past capacity: the chip takes the last slot.
+        val c = arrange(bag, p(1, 0), p(2, 1), p(3, 2), p(4, 3))
+        assertEquals(listOf(listOf(1L, 2L)) to listOf(3L, 4L), ids(c))
+    }
+
+    @Test fun canonicalOrdersLayOutTheSameAgain() {
+        val a = arrange(counter, p(1, 5), p(2, 0), p(3, 1000), p(4, 7), p(5, 2), p(6, 9999))
+        val again = arrangeZone(counter, canonicalOrders(a, Placed::id).map { (id, o) -> p(id, o) }, Placed::order, Placed::id)
+        assertEquals(ids(a), ids(again))
+        val full = arrange(bag, *Array(6) { p(it.toLong(), it.toLong()) })
+        val fullAgain = arrangeZone(bag, canonicalOrders(full, Placed::id).map { (id, o) -> p(id, o) }, Placed::order, Placed::id)
+        assertEquals(ids(full), ids(fullAgain))
+    }
+
+    @Test fun zoneUnderTheFingerHasFourPxSlack() {
+        assertEquals(Zone.Counter, zoneAt(206f, 280f))
+        assertEquals(Zone.Counter, zoneAt(202.5f, 277f))
+        assertNull(zoneAt(200f, 300f)) // the gap between fridge and counter
+        assertEquals(Zone.Fridge, zoneAt(190f, 300f))
+        assertNull(zoneAt(5f, 20f)) // the wall
+        assertNull(zoneAt(195f, 800f)) // the floor
+        assertEquals(Zone.Bag, zoneAt(300f, 700f))
+    }
+
+    @Test fun dropGoesToTheNearestShelfWithRoomAtTheFingersPosition() {
+        // Lower shelf (376) near y = 420; between the two items there: index 1.
+        val plan = planDrop(counter, listOf(p(1, 1000), p(2, 1001)), id = 9, x = 264f, y = 420f)
+        assertEquals(mapOf(1L to 1000L, 9L to 1001L, 2L to 1002L), plan.orders)
+        assertEquals(0, plan.hiddenWithItem)
+        // Lower shelf full: the top shelf, the nearest one with room.
+        val up = planDrop(counter, listOf(p(1, 1000), p(2, 1001), p(3, 1002)), id = 9, x = 380f, y = 420f)
+        assertEquals(0L, up.orders[9])
+        // Far right of a shelf: at its end.
+        val end = planDrop(counter, listOf(p(1, 0)), id = 9, x = 370f, y = 300f)
+        assertEquals(1L, end.orders[9])
+    }
+
+    @Test fun aFullZoneNeverRefusesTheItemGoesBehindPlusN() {
+        // Exactly full, then one more: the chip takes a slot, so two are behind "+N", the item last.
+        val full = listOf(p(1, 0), p(2, 1), p(3, 2))
+        val plan = planDrop(bag, full, id = 9, x = 240f, y = 700f)
+        assertEquals(2, plan.hiddenWithItem)
+        val after = arrangeZone(bag, plan.orders.map { (id, o) -> p(id, o) }, Placed::order, Placed::id)
+        assertEquals(listOf(listOf(1L, 2L)) to listOf(3L, 9L), ids(after))
+        // "Move to…" (no point) also goes to the end.
+        assertEquals(3, planDrop(bag, full + p(4, 3), id = 9).hiddenWithItem)
+        // Moving within a full zone: its own slot counts as free, so it still shows.
+        val within = planDrop(bag, full, id = 1, x = 350f, y = 700f)
+        assertEquals(0, within.hiddenWithItem)
+        assertEquals(mapOf(2L to 0L, 3L to 1L, 1L to 2L), within.orders)
+    }
+
+    @Test fun moveToWithoutAPointGoesAfterTheLastItem() {
+        val plan = planDrop(counter, listOf(p(1, 0), p(2, 1000)), id = 9)
+        assertEquals(1001L, plan.orders[9]) // after the item on the lower shelf, not the gap at the top
+        assertEquals(0L, planDrop(counter, emptyList(), id = 9).orders[9])
+    }
+
+    @Test fun putAwayPlan() {
+        val lines = listOf(
+            PutAwayLine(1, Zone.Fridge, 0, Zone.Fridge), // already home: untouched
+            PutAwayLine(2, Zone.Bag, 0, Zone.Fridge),
+            PutAwayLine(3, null, 0, Zone.Freezer), // not placed yet
+            PutAwayLine(4, Zone.Counter, 3, Zone.Counter),
+        )
+        val plan = planPutAway(lines)
+        assertEquals(2, plan.moved)
+        assertEquals(mapOf(2L to (Zone.Fridge to 1L), 3L to (Zone.Freezer to 0L)), plan.places)
+        assertEquals(PutAwayPlan(0, emptyMap()), planPutAway(lines.filter { it.zone == it.home }))
+    }
+
+    @Test fun theButtonBarNeverCoversTheBag() {
+        // S26 Ultra-ish, Flip main, Flip 5 cover (full screen), tiny and wide spaces.
+        listOf(412f to 700f, 412f to 820f, 360f to 560f, 306f to 318f, 260f to 300f, 1000f to 400f).forEach { (w, h) ->
+            val s = RoomGeometry.fitScaleWithBar(w, h, 56f)
+            assertTrue(s > 0f)
+            assertTrue(RoomGeometry.WIDTH * s <= w + 1e-3f && RoomGeometry.HEIGHT * s <= h + 1e-3f, "clipped at $w x $h")
+            assertTrue(RoomGeometry.BAG_BOTTOM * s + 56f <= h + 1e-3f, "bar over the bag at $w x $h")
+        }
+        assertEquals(0f, RoomGeometry.fitScaleWithBar(300f, 40f, 56f))
+    }
+
+    @Test fun manyItemsLayOutQuickly() {
+        val many = List(300) { i -> e("Item $i", location = Zone.entries[i % Zone.entries.size].stored, order = (i * 7 % 50).toLong()) }
+        val layout = roomLayout(many, today)
+        assertEquals(300, layout.tiles.size + layout.overflows.sumOf { it.hidden })
+        assertTrue(layout.tiles.size <= RoomGeometry.zones.sumOf { it.capacity })
+        val slots = layout.tiles.map { it.slot }
+        assertEquals(slots.size, slots.toSet().size) // no two tiles in one slot
+    }
 }

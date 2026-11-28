@@ -47,7 +47,7 @@ data class ImportSummary(
 private val json = Json { prettyPrint = true; encodeDefaults = true }
 
 /** Settings about this phone, not the pantry: never exported. */
-private val DEVICE_ONLY_SETTINGS = setOf(app.mypantry.fridge.data.PhotoShrink.DONE_KEY) + app.mypantry.fridge.domain.BackupReminder.KEYS
+internal val DEVICE_ONLY_SETTINGS = setOf(app.mypantry.fridge.data.PhotoShrink.DONE_KEY, app.mypantry.fridge.domain.ROOM_COACH_KEY) + app.mypantry.fridge.domain.BackupReminder.KEYS
 
 /** Exports and imports the whole database. Every import is one transaction: all or nothing. */
 class BackupService(

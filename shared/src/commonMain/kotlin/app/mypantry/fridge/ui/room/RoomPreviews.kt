@@ -42,20 +42,23 @@ private fun sample(): List<PantryEntry> {
 @Preview(widthDp = 412, heightDp = 760)
 @Composable
 private fun RoomPreview() = MaterialTheme {
-    RoomScreen(sample(), previewToday, fullScreen = false, onToggleFullScreen = {}, onEdit = {}, onDelta = { _, _ -> }, onAdd = {})
+    RoomScreen(sample(), previewToday, fullScreen = false, onToggleFullScreen = {}, onEdit = {}, onDelta = { _, _ -> }, onAdd = {},
+        onMove = { _, _, _, _ -> }, onPutAway = {}, coachSeen = true, onCoachDone = {})
 }
 
 /** Z Flip 5 cover screen size: the room must shrink and stay whole. */
 @Preview(widthDp = 306, heightDp = 340)
 @Composable
 private fun RoomSmallPreview() = MaterialTheme {
-    RoomScreen(sample(), previewToday, fullScreen = true, onToggleFullScreen = {}, onEdit = {}, onDelta = { _, _ -> }, onAdd = {})
+    RoomScreen(sample(), previewToday, fullScreen = true, onToggleFullScreen = {}, onEdit = {}, onDelta = { _, _ -> }, onAdd = {},
+        onMove = { _, _, _, _ -> }, onPutAway = {}, coachSeen = true, onCoachDone = {})
 }
 
 @Preview(widthDp = 412, heightDp = 760)
 @Composable
 private fun RoomEmptyPreview() = MaterialTheme {
-    RoomScreen(emptyList(), previewToday, fullScreen = false, onToggleFullScreen = {}, onEdit = {}, onDelta = { _, _ -> }, onAdd = {})
+    RoomScreen(emptyList(), previewToday, fullScreen = false, onToggleFullScreen = {}, onEdit = {}, onDelta = { _, _ -> }, onAdd = {},
+        onMove = { _, _, _, _ -> }, onPutAway = {}, coachSeen = true, onCoachDone = {})
 }
 
 @Preview
