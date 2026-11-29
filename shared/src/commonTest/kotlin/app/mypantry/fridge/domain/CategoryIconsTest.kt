@@ -26,6 +26,22 @@ class CategoryIconsTest {
         assertNull(noPhotoIcon(hasPicture = false, null))
     }
 
+    @Test fun mealIdeasUseTheirMainIngredientsIconElseTheForkAndKnife() {
+        val icons = BuiltInRecipes.associate { it.name to recipeIconFor(it.name) }
+        assertEquals(CategoryIcon.Meat, icons["Spaghetti bolognese"])
+        assertEquals(CategoryIcon.Meat, icons["Fish, rice and greens"])
+        assertEquals(CategoryIcon.Carrot, icons["Veg curry"])
+        assertEquals(CategoryIcon.Bread, icons["Beans on toast"])
+        assertEquals(CategoryIcon.Salad, icons["Greek salad"])
+        assertEquals(CategoryIcon.Cup, icons["Fruit smoothie"])
+        // Mixed dishes get the generic icon (null), never a misleading one.
+        for (name in listOf("Cheese omelette", "Shakshuka", "Noodle soup", "Egg fried rice", "Pasta bake", "Porridge with fruit", "Banana pancakes")) {
+            assertNull(icons.getValue(name), name)
+        }
+        assertNull(recipeIconFor("Peach melba")) // a recipe not in the table
+        assertEquals(13, icons.values.count { it != null }) // every table entry names a real recipe
+    }
+
     @Test fun cupboardAndOtherDiffer() {
         assertNotEquals(categoryIconFor(CategoryNames.CUPBOARD), categoryIconFor(CategoryNames.OTHER))
     }

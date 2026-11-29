@@ -29,3 +29,26 @@ fun categoryIconFor(name: String): CategoryIcon? = builtInIcons[name.trim().lowe
  */
 fun noPhotoIcon(hasPicture: Boolean, categoryName: String?): CategoryIcon? =
     if (hasPicture || categoryName == null) null else categoryIconFor(categoryName)
+
+/**
+ * A meal idea's icon: the category icon of its main ingredient (meat or fish, veg, bread, salad, a
+ * drink). Null = the generic fork-and-knife icon, for mixed dishes whose main part has no clear icon
+ * (eggs, rice, noodles, pasta, oats, pancakes: the dairy carton would mislead for eggs).
+ */
+fun recipeIconFor(recipeName: String): CategoryIcon? = recipeIcons[recipeName.trim().lowercase()]
+
+private val recipeIcons: Map<String, CategoryIcon> = mapOf(
+    "Spaghetti bolognese" to CategoryIcon.Meat,
+    "Chicken stir-fry" to CategoryIcon.Meat,
+    "Sausage and mash" to CategoryIcon.Meat,
+    "Fish, rice and greens" to CategoryIcon.Meat,
+    "Chilli con carne" to CategoryIcon.Meat,
+    "Fajitas" to CategoryIcon.Meat,
+    "Jacket potato" to CategoryIcon.Carrot,
+    "Veg curry" to CategoryIcon.Carrot,
+    "Beans on toast" to CategoryIcon.Bread,
+    "Cheese toastie" to CategoryIcon.Bread,
+    "BLT sandwich" to CategoryIcon.Bread,
+    "Greek salad" to CategoryIcon.Salad,
+    "Fruit smoothie" to CategoryIcon.Cup,
+).mapKeys { it.key.lowercase() }

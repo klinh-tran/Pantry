@@ -171,6 +171,19 @@ object LineIcons {
         icon("Dots") { line { circle(6f, 12f, 1f); circle(12f, 12f, 1f); circle(18f, 12f, 1f) } }
     }
 
+    /** Meal ideas without a clearer icon: a fork and knife. */
+    val Utensils: ImageVector by lazy {
+        icon("Utensils") {
+            line { moveTo(6f, 3f); lineTo(6f, 8f); moveTo(8.5f, 3f); lineTo(8.5f, 8f); moveTo(11f, 3f); lineTo(11f, 8f) }
+            line { moveTo(6f, 8f); quadTo(6f, 11f, 8.5f, 11f); quadTo(11f, 11f, 11f, 8f) }
+            line { moveTo(8.5f, 11f); lineTo(8.5f, 21f) }
+            line { moveTo(17f, 21f); lineTo(17f, 3f); curveTo(19.5f, 4.5f, 20f, 9f, 19f, 12.5f); lineTo(17f, 12.5f) }
+        }
+    }
+
+    /** A meal idea's icon ([app.mypantry.fridge.domain.recipeIconFor]), else the fork and knife. */
+    fun recipe(name: String): ImageVector = app.mypantry.fridge.domain.recipeIconFor(name)?.let(::of) ?: Utensils
+
     /** The icon drawn for a built-in category. */
     fun of(icon: CategoryIcon): ImageVector = when (icon) {
         CategoryIcon.Carrot -> Carrot
