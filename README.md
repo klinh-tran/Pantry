@@ -14,7 +14,7 @@ Free to run: no accounts, no subscriptions, no backend, no analytics.
 - **Receipt photo suggestions**: for branded receipt lines, the app can offer a pack photo from Open Food Facts. Tap **Use photo** or dismiss it. Can be turned off in Settings (see Privacy).
 - **Search** tells you "You have N! Don't buy" when you already have something.
 - **Themes**: Classic fridge plus festival themes (Christmas, Tết, Mid-Autumn, Halloween, Bonfire Night, Easter), chosen automatically by date or by hand. Optional falling effects. Reduced-motion settings are respected.
-- **Backup**: export everything (with photos) to one .zip file, and import it again by merging or replacing.
+- **Backup**: export your items (including Recently deleted), products, categories, settings and item photos to one .zip file, and import it again by merging or replacing. Saved receipt corrections stay on this phone and are not exported, and receipt photos are never included.
 - **Recently deleted**: deleted items go to a bin for 14 days, where you can restore them or delete them for good. Each delete can also be undone straight away.
 
 ## Versions
@@ -47,6 +47,7 @@ On Windows, use `gradlew.bat` (or Git Bash). iOS (`iosApp/`) needs a Mac with Xc
 - **Receipt photo suggestions** (on by default; turn off under **Settings → Photo suggestions**): for branded lines on a receipt, the app searches Open Food Facts for a pack photo. Only the cleaned product words are sent, for example "pepsi max", with sizes, prices and offer words removed. Nothing else from the receipt is sent: no photos, shop, prices or dates. Each product is searched at most once per receipt, and no suggestion is used unless you tap **Use photo**.
 - Product images are loaded from Open Food Facts. All requests use HTTPS and a generic app User-Agent.
 - Barcode and text reading use **Google ML Kit**, which runs on the phone. Camera images and recognised text are processed on the device. ML Kit sends **usage and performance metrics to Google** (see the [ML Kit terms](https://developers.google.com/ml-kit/terms)).
+- Receipt and checkout photos are deleted as soon as their text has been read, and also if you leave before reading. If the app is closed unexpectedly, any leftover photo is removed the next time it starts. They are never kept or backed up. Only the recognised words are used, in memory, while you review the lines. Corrections you make to a receipt line are remembered on this phone only, so the same line is recognised next time.
 - Photos are stripped of metadata (location, camera details) before they are stored.
 
 ## Credits
