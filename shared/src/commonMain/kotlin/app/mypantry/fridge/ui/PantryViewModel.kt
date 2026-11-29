@@ -620,7 +620,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                 c.stock.undoUseUp(used, c.settings, photoPath = current(used.line.userPhotoPath))
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 deletePhotoIfUnused(current(used.line.userPhotoPath))
-                cheer("Couldn't put it back. Add it again with + Add.")
+                cheer("Couldn't put it back. Add it again with the + button.")
             }
         }
     }

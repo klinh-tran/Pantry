@@ -26,6 +26,14 @@ object LineIcons {
         icon("Check") { line { moveTo(5f, 12.5f); lineTo(10f, 17.5f); lineTo(19f, 7f) } }
     }
 
+    /** Add button: a plus, two strokes. */
+    val Plus: ImageVector by lazy {
+        icon("Plus") {
+            line { moveTo(12f, 5f); lineTo(12f, 19f) }
+            line { moveTo(5f, 12f); lineTo(19f, 12f) }
+        }
+    }
+
     val CheckCircle: ImageVector by lazy {
         icon("CheckCircle") {
             line { circle(12f, 12f, 9f) }

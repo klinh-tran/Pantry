@@ -1,5 +1,7 @@
 package app.mypantry.fridge.ui.room
 
+import app.mypantry.fridge.ui.AddButtonSpace
+import app.mypantry.fridge.ui.LineIcons
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -290,7 +292,7 @@ private sealed interface RoomHit {
 
 /**
  * The kitchen room (ROOM_SPEC.md): the demo's 390 x 844 room, scaled as one piece to fit the
- * space it gets (shape kept, nothing clipped, taps scale with it), with "Put away" and "+ Add"
+ * space it gets (shape kept, nothing clipped, taps scale with it), with "Put away" and the round +
  * at real size under the bag. Tap a door to open or close it, tap an item to edit it, hold or
  * drag an item to move it, "+N" lists a full zone, pinch to go full screen and back.
  */
@@ -1015,7 +1017,7 @@ private fun FullScreenButton(fullScreen: Boolean, onClick: () -> Unit, modifier:
 }
 
 /**
- * "Put away", "+ Add" and the more-options button (Reset room) at real size, under the bag (the
+ * "Put away", the round + (add) and the more-options button (Reset room) at real size, under the bag (the
  * list's floating button is hidden in room mode). Wraps onto another row when they don't fit ([packRows]).
  */
 @Composable
@@ -1023,7 +1025,7 @@ private fun RoomBar(onPutAway: () -> Unit, onAdd: () -> Unit, onReset: () -> Uni
     Layout(
         content = {
             Pill("Put away", dark = false, onPutAway)
-            Pill("+ Add", dark = true, onAdd)
+            RoundAdd(onAdd)
             MoreMenu(onReset, onHelp)
         },
         modifier = modifier,
@@ -1062,6 +1064,16 @@ private fun MoreMenu(onReset: () -> Unit, onHelp: () -> Unit) {
             DropdownMenuItem(text = { Text("Reset room") }, onClick = { open = false; onReset() }, modifier = Modifier.heightIn(min = 48.dp))
         }
     }
+}
+
+/** Add: a 48 dp round button in the dark pill's colours, a line plus, read as "Add item". Fixed size: never grows with font. */
+@Composable
+private fun RoundAdd(onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).background(Kitchen.Ink).border(2.dp, Kitchen.Ink, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = AddButtonSpace.LABEL },
+        contentAlignment = Alignment.Center,
+    ) { androidx.compose.material3.Icon(LineIcons.Plus, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp)) }
 }
 
 @Composable
