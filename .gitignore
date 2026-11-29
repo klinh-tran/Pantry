@@ -22,6 +22,7 @@ CLAUDE.md
 *.jks
 *.keystore
 AUDIT-REPORT.md
+AUDIT-REPORT*.md
 
 # Private notes, reports, secrets and build outputs (never commit)
 PROMPTS.md
@@ -44,3 +45,10 @@ google-services.json
 *.cer
 *.pk8
 *.x509.pem
+
+# Any properties file may hold a key path or password (local.properties, keystore.properties,
+# signing.properties…). Only Gradle's own settings files are tracked.
+*.properties
+!/gradle.properties
+!/gradle/gradle-daemon-jvm.properties
+!/gradle/wrapper/gradle-wrapper.properties

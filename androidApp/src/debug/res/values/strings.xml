@@ -1,0 +1,4 @@
+<resources>
+    <!-- The debug build installs next to the release app; this tells them apart on the home screen. -->
+    <string name="app_name">Pantry (debug)</string>
+</resources>

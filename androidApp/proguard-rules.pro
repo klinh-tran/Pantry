@@ -25,6 +25,14 @@
 }
 -keep @kotlinx.serialization.Serializable class app.mypantry.fridge.** { *; }
 
+# --- Our enums ---
+# Looked up by name (ExportFirst.valueOf, saved screen state): keep the constant names as written.
+-keepclassmembers enum app.mypantry.fridge.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+    <fields>;
+}
+
 # --- Open Food Facts parsing ---
 # Parsed with JsonElement (no reflection); nothing extra needed.
 
