@@ -235,7 +235,7 @@ fun App(container: AppContainer) {
                             RoomScreen(
                                 entries, today, fullScreen = roomFull, onToggleFullScreen = { roomFull = !roomFull },
                                 onEdit = onEdit, onDelta = onDelta, onAdd = startAdding,
-                                onMove = { e, z, x, y -> vm.moveItem(e.stock.id, z, x, y) }, onPutAway = vm::putAway,
+                                onMove = { batches, z, x, y -> vm.moveItems(batches.map { it.stock.id }, z, x, y) }, onPutAway = vm::putAway,
                                 coachSeen = coachSeen, onCoachDone = vm::dismissRoomCoach, onReset = vm::resetRoom,
                                 // No poof on room tiles: "Use up" goes at once (with Undo).
                                 actions = app.mypantry.fridge.ui.RowActions(

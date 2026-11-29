@@ -31,9 +31,9 @@ class RoomLayoutTest {
         assertEquals(Zone.Bag, e("Milk", CategoryNames.DAIRY, location = "bag").roomZone())
     }
 
-    @Test fun oneTilePerBatchInShelfOrderThenId() {
+    @Test fun oneTilePerFoodInShelfOrderThenId() {
         val a = e("Milk", location = "fridge", order = 2, id = 10)
-        val b = e("Milk", location = "fridge", order = 0, id = 30)
+        val b = e("Butter", location = "fridge", order = 0, id = 30)
         val c = e("Cheese", location = "fridge", order = 0, id = 20)
         val layout = roomLayout(listOf(a, b, c), today)
         assertEquals(listOf(20L, 30L, 10L), layout.inZone(Zone.Fridge).map { it.entry.stock.id })

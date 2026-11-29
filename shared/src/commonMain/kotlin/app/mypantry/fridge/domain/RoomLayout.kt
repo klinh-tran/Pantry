@@ -129,17 +129,34 @@ fun packRows(widths: List<Int>, max: Int, gap: Int): List<List<Int>> {
     return rows
 }
 
-/** One item tile on a shelf (one per batch: a StockItem). */
-data class RoomTile(val entry: PantryEntry, val zone: Zone, val slot: RoomGeometry.Rect, val soon: Boolean)
+/**
+ * One tile on a shelf: one food in one zone ([roomGroupKey]). [batches] are its StockItems in
+ * [eatFirstOrder]; [entry] is the first of them (the one to eat first), the only one when it's a
+ * single batch. [soon]: any batch is due to eat soon.
+ */
+data class RoomTile(
+    val entry: PantryEntry, val zone: Zone, val slot: RoomGeometry.Rect, val soon: Boolean,
+    val batches: List<PantryEntry> = listOf(entry),
+) {
+    val grouped: Boolean get() = batches.size > 1
+    /** The badge: everything left across the batches. */
+    val total: Double get() = batches.sumOf { it.stock.qty }
+    /** Stable per food and zone (a group's batches come and go, its tile stays the same node). */
+    val key: String get() = zone.stored + "@" + entry.roomGroupKey()
+}
 
-/** The "+N" chip in a full zone's last slot: [hidden] items don't fit; [all] is everything in the zone (for the sheet). */
+/** The "+N" chip in a full zone's last slot: [hidden] tiles don't fit; [all] is every batch in the zone (for the sheet). */
 data class RoomOverflow(val zone: Zone, val slot: RoomGeometry.Rect, val hidden: Int, val all: List<PantryEntry>)
 
-/** [soon]: how many items in the whole room to eat soon (shown on the fridge door). */
-data class RoomLayout(val tiles: List<RoomTile>, val overflows: List<RoomOverflow>, val soon: Int = 0) {
+/** [soon]: how many items in the whole room to eat soon (shown on the fridge door). [items]: batches per zone. */
+data class RoomLayout(
+    val tiles: List<RoomTile>, val overflows: List<RoomOverflow>, val soon: Int = 0, val items: Map<Zone, Int> = emptyMap(),
+) {
     fun inZone(zone: Zone) = tiles.filter { it.zone == zone }
+    /** How many batches are in [zone] (its label, the bag's badge): every item, not every tile. */
+    fun itemCount(zone: Zone) = items[zone] ?: 0
     /** The fridge door's "Inside" peek: the items shown in the fridge, in shelf order, up to 6. */
-    fun fridgePeek(): List<PantryEntry> = inZone(Zone.Fridge).take(6).map { it.entry }
+    fun fridgePeek(): List<PantryEntry> = inZone(Zone.Fridge).take(6).map { it.pictureEntry }
     fun overflow(zone: Zone) = overflows.firstOrNull { it.zone == zone }
 }
 
@@ -236,15 +253,20 @@ fun roomLayout(entries: List<PantryEntry>, today: LocalDate): RoomLayout {
     val overflows = mutableListOf<RoomOverflow>()
     val byZone = entries.groupBy { it.roomZone() }
     for (spec in RoomGeometry.zones) {
-        val a = arrangeZone(spec, byZone[spec.zone].orEmpty(), { it.stock.shelfOrder }, { it.stock.id })
+        // One tile per food (same name and variant); each tile takes one slot, where its first batch sits.
+        val groups = groupBatches(byZone[spec.zone].orEmpty())
+        val a = arrangeZone(spec, groups, { groupAnchor(it).stock.shelfOrder }, { groupAnchor(it).stock.id })
         a.shelves.forEachIndexed { s, row ->
-            row.forEachIndexed { j, e -> tiles += RoomTile(e, spec.zone, RoomGeometry.slot(spec.zone, s * spec.perShelf + j), e.eatSoon(today)) }
+            row.forEachIndexed { j, g ->
+                tiles += RoomTile(g.first(), spec.zone, RoomGeometry.slot(spec.zone, s * spec.perShelf + j), g.any { it.eatSoon(today) }, g)
+            }
         }
         if (a.hidden.isNotEmpty()) {
-            overflows += RoomOverflow(spec.zone, RoomGeometry.slot(spec.zone, spec.capacity - 1), a.hidden.size, a.shelves.flatten() + a.hidden)
+            overflows += RoomOverflow(spec.zone, RoomGeometry.slot(spec.zone, spec.capacity - 1), a.hidden.size, (a.shelves.flatten() + a.hidden).flatten())
         }
     }
-    return RoomLayout(tiles, overflows, entries.eatSoonCount(today)) // the whole pantry, like the Eat soon tab
+    // The door's count is the whole pantry, like the Eat soon tab (every batch).
+    return RoomLayout(tiles, overflows, entries.eatSoonCount(today), byZone.mapValues { it.value.size })
 }
 
 /** An item's place for the drop maths: its id and stored shelf order. */

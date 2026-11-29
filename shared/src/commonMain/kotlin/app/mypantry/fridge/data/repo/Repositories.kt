@@ -18,16 +18,17 @@ import app.mypantry.fridge.domain.ImageLinks
 import app.mypantry.fridge.domain.SafeText
 import app.mypantry.fridge.domain.SaveResult
 import app.mypantry.fridge.domain.MAX_SHELF_ORDER
+import app.mypantry.fridge.domain.PlacedBatch
+import app.mypantry.fridge.domain.planGroupDrop
+import app.mypantry.fridge.domain.roomGroupKey
 import app.mypantry.fridge.domain.Zone
 import app.mypantry.fridge.domain.homeFor
-import app.mypantry.fridge.domain.Placed
 import app.mypantry.fridge.domain.RestoredSpot
-import app.mypantry.fridge.domain.restoredSpot
+import app.mypantry.fridge.domain.restoredGroupSpot
 import app.mypantry.fridge.domain.PutAwayLine
 import app.mypantry.fridge.domain.PutAwayPlan
 import app.mypantry.fridge.domain.RoomGeometry
 import app.mypantry.fridge.domain.clampShelfOrder
-import app.mypantry.fridge.domain.planDrop
 import app.mypantry.fridge.domain.planPutAway
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -242,31 +243,44 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         true
     }
 
+    /** [moveBatchesToSpot] for one batch (the edit sheet's "Move to…", a single batch in the batch sheet). */
+    fun moveToSpot(id: Long, zone: Zone, products: ProductRepo, x: Float? = null, y: Float? = null): MoveResult =
+        moveBatchesToSpot(listOf(id), zone, products, x, y)
+
     /**
-     * The user dropped item [id] in [zone] at ([x], [y]) in room design px, or chose "Move to…"
-     * (no point: the end of the zone). Uses [planDrop] on the zone as stored, so the item lands
-     * where the room showed it; a full zone takes it behind "+N". Renumbers the zone's orders and
-     * remembers [zone] as the product's home (never the bag). One transaction.
+     * The user dropped a tile in [zone] at ([x], [y]) in room design px, or chose "Move to…" (no
+     * point: the end of the zone). [ids] are the tile's batches (one food), which all move together.
+     * Uses [planGroupDrop] on the zone as stored (each food one tile, as the room shows it); a full
+     * zone takes it behind "+N", and a zone that already has this food takes it into that tile.
+     * Renumbers the zone's orders and remembers [zone] as the home of each product moved (never the
+     * bag). One transaction, so one Undo.
      */
-    fun moveToSpot(id: Long, zone: Zone, products: ProductRepo, x: Float? = null, y: Float? = null): MoveResult = db.transactionWithResult {
-        val line = q.selectById(id).executeAsOneOrNull() ?: return@transactionWithResult MoveResult.Gone
-        val rows = q.inZone(zone.stored).executeAsList().map { Placed(it.id, it.shelfOrder) }
-        val plan = planDrop(RoomGeometry.spec(zone), rows, id, x, y)
-        val current = rows.associate { it.id to it.order }
-        val changed = plan.orders.filter { (k, v) -> k == id && line.location != zone.stored || current[k] != v }
+    fun moveBatchesToSpot(ids: List<Long>, zone: Zone, products: ProductRepo, x: Float? = null, y: Float? = null): MoveResult = db.transactionWithResult {
+        val lines = ids.distinct().mapNotNull { q.selectById(it).executeAsOneOrNull() }
+        if (lines.isEmpty()) return@transactionWithResult MoveResult.Gone
+        val moving = lines.associateBy { it.id }
+        val rows = q.inZone(zone.stored).executeAsList()
+        val key = products.byId(lines.first().productId)?.let { roomGroupKey(it.name, it.variant) } ?: "#${lines.first().productId}"
+        val plan = planGroupDrop(
+            RoomGeometry.spec(zone), rows.map { PlacedBatch(it.id, it.shelfOrder, roomGroupKey(it.name, it.variant)) },
+            moving.keys, key, x, y,
+        )
+        val current = rows.associate { it.id to it.shelfOrder }
+        val changed = plan.orders.filter { (k, v) -> moving[k]?.let { it.location != zone.stored } == true || current[k] != v }
         if (changed.isEmpty()) return@transactionWithResult MoveResult.Unchanged
         val before = changed.keys.mapNotNull { k ->
-            (if (k == id) line else q.selectById(k).executeAsOneOrNull())?.let { LinePlace(it.id, it.location, it.shelfOrder) }
+            (moving[k] ?: q.selectById(k).executeAsOneOrNull())?.let { LinePlace(it.id, it.location, it.shelfOrder) }
         }
         changed.forEach { (k, order) -> q.place(zone.stored, order, k) }
-        val product = products.byId(line.productId)
-        val home = if (zone != Zone.Bag && product != null && product.home != zone.stored) {
-            products.setHome(product.id, zone)
-            HomeWas(product.id, product.home)
-        } else null
+        val homes = if (zone == Zone.Bag) emptyList() else lines.map { it.productId }.distinct().mapNotNull { pid ->
+            products.byId(pid)?.takeIf { it.home != zone.stored }?.let { p ->
+                products.setHome(p.id, zone)
+                HomeWas(p.id, p.home)
+            }
+        }
         val after = changed.map { (k, order) -> LinePlace(k, zone.stored, order) }
-        val homesAfter = listOfNotNull(home?.let { HomeWas(it.productId, zone.stored) })
-        MoveResult.Moved(PlacesSnapshot(before, listOfNotNull(home), after, homesAfter), plan.hiddenWithItem)
+        val homesAfter = homes.map { HomeWas(it.productId, zone.stored) }
+        MoveResult.Moved(PlacesSnapshot(before, homes, after, homesAfter), plan.hiddenWithItem)
     }
 
     /**
@@ -488,10 +502,14 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
     fun restoreReporting(id: Long): Restored? = db.transactionWithResult {
         val line = q.selectById(id).executeAsOneOrNull()?.takeIf { it.deletedAt != null } ?: return@transactionWithResult null
         q.restoreFromBin(id)
-        val name = db.productQueries.selectById(line.productId).executeAsOneOrNull()?.name
+        val product = db.productQueries.selectById(line.productId).executeAsOneOrNull()
+        val name = product?.name
         val zone = Zone.fromStored(line.location) ?: return@transactionWithResult Restored(name, null, null)
-        val others = q.inZone(zone.stored).executeAsList().map { Placed(it.id, it.shelfOrder) }
-        Restored(name, zone, restoredSpot(zone, Placed(id, line.shelfOrder), others))
+        // Tiles are one per food (name + variant), as the room shows them.
+        val others = q.inZone(zone.stored).executeAsList().map { PlacedBatch(it.id, it.shelfOrder, roomGroupKey(it.name, it.variant)) }
+        val key = product?.let { roomGroupKey(it.name, it.variant) } ?: "#${line.productId}"
+        // Its own old order is kept (so undoing a Delete puts a group's tile back where it was).
+        Restored(name, zone, restoredGroupSpot(zone, PlacedBatch(id, line.shelfOrder, key), others))
     }
 
     /**

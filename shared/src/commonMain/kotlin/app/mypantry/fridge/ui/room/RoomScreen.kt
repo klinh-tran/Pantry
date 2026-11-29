@@ -122,8 +122,13 @@ import app.mypantry.fridge.domain.RoomLayout
 import app.mypantry.fridge.domain.RoomTile
 import app.mypantry.fridge.domain.Zone
 import app.mypantry.fridge.domain.foodIconFor
+import app.mypantry.fridge.domain.badge
+import app.mypantry.fridge.domain.pictureEntry
+import app.mypantry.fridge.domain.roomGroupKey
 import app.mypantry.fridge.domain.itemEmojiFor
 import app.mypantry.fridge.domain.formatQty
+import app.mypantry.fridge.domain.dateLine
+import app.mypantry.fridge.domain.shortLabel
 import app.mypantry.fridge.domain.roomLayout
 import app.mypantry.fridge.ui.ItemCard
 import app.mypantry.fridge.ui.iconTextSize
@@ -231,13 +236,13 @@ private class RoomDrag {
     var tile by mutableStateOf<RoomTile?>(null)
     var pos by mutableStateOf(Offset.Zero)
     var grab = Offset.Zero
-    /** Dropped, waiting for the database: hidden in its old slot so it doesn't flash back. */
-    var settlingId by mutableStateOf<Long?>(null)
+    /** Dropped, waiting for the database: hidden in its old slot so it doesn't flash back ([RoomTile.key]). */
+    var settlingId by mutableStateOf<String?>(null)
     fun hoverZone(): Zone? = if (tile == null) null else zoneAt(pos.x, pos.y)
     /** The last dropped item and where its ghost was let go (top left): it slides from there to its new slot. */
-    var droppedId by mutableStateOf<Long?>(null)
+    var droppedId by mutableStateOf<String?>(null)
     var dropFrom: Offset? = null
-    fun hides(id: Long) = tile?.entry?.stock?.id == id || settlingId == id || droppedId == id
+    fun hides(id: String) = tile?.key == id || settlingId == id || droppedId == id
     /** The touch in progress, so pausing the screen can cancel it. */
     var gesture: RoomGesture? = null
     /** The screen paused (Home, a call, the app going to the background): a lifted item goes back, nothing moves. */
@@ -258,13 +263,13 @@ private class RoomSkipState {
     private fun now() = clock.elapsedNow().inWholeMilliseconds
     var skips by mutableIntStateOf(0)
         private set
-    private var last: Map<Long, RoomGeometry.Rect>? = null
+    private var last: Map<String, RoomGeometry.Rect>? = null
 
     fun actionStarted(motion: Boolean, doorsMove: Boolean) = rules.actionStarted(now(), motion, doorsMove)
 
     /** The room's arrangement changed: counts the items that moved (none on the first layout). */
     fun layoutChanged(layout: RoomLayout, motion: Boolean) {
-        val places = layout.tiles.associate { it.entry.stock.id to it.slot }
+        val places = layout.tiles.associate { it.key to it.slot }
         val before = last
         last = places
         if (before != null) rules.layoutChanged(now(), places.count { (id, slot) -> before[id] != slot }, motion)
@@ -293,7 +298,7 @@ private sealed interface RoomHit {
 fun RoomScreen(
     entries: List<PantryEntry>, today: LocalDate, fullScreen: Boolean,
     onToggleFullScreen: () -> Unit, onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit, onAdd: () -> Unit,
-    onMove: (PantryEntry, Zone, Float?, Float?) -> Unit, onPutAway: () -> Unit,
+    onMove: (List<PantryEntry>, Zone, Float?, Float?) -> Unit, onPutAway: () -> Unit,
     coachSeen: Boolean?, onCoachDone: () -> Unit, onReset: () -> Unit,
     modifier: Modifier = Modifier,
     /** "Use up" and "Delete" for TalkBack on each tile (the item sheet has them as buttons). */
@@ -304,6 +309,8 @@ fun RoomScreen(
     val layout = remember(entries, today) { roomLayout(entries, today) }
     var open by rememberSaveable { mutableStateOf(listOf(Zone.Fridge.stored)) }
     var sheetZone by rememberSaveable { mutableStateOf<String?>(null) }
+    /** The grouped tile whose batches are open ([RoomTile.key]); closes by itself when the tile goes. */
+    var batchTile by rememberSaveable { mutableStateOf<String?>(null) }
     val reduced = rememberReducedMotion()
     val drag = remember { RoomDrag() }
     val skip = remember { RoomSkipState() }
@@ -357,6 +364,7 @@ fun RoomScreen(
                             animate = !reduced, skip = skip, drag = drag, hover = hover, scale = scale,
                             onEdit = onEdit, onMore = { sheetZone = it.stored }, onMove = onMove,
                             onPinch = { enter -> if (enter != fullScreen) onToggleFullScreen() },
+                            onBatches = { batchTile = it.key },
                             actions = actions,
                         )
                     }
@@ -393,9 +401,13 @@ fun RoomScreen(
     }
 
     Zone.fromStored(sheetZone)?.let { zone ->
-        ZoneSheet(zone, layout.overflow(zone)?.all ?: layout.inZone(zone).map { it.entry }, today,
+        ZoneSheet(zone, layout.overflow(zone)?.all ?: layout.inZone(zone).flatMap { it.batches }, today,
             onDismiss = { sheetZone = null }, onEdit = { sheetZone = null; onEdit(it) }, onDelta = onDelta,
-            onMove = { e, z -> onMove(e, z, null, null) })
+            onMove = { e, z -> onMove(listOf(e), z, null, null) })
+    }
+    batchTile?.let { k -> layout.tiles.firstOrNull { it.key == k } }?.let { t ->
+        BatchSheet(t, onDismiss = { batchTile = null }, onEdit = { batchTile = null; onEdit(it) },
+            onMove = { e, z -> onMove(listOf(e), z, null, null) }, actions = actions)
     }
 }
 
@@ -416,20 +428,22 @@ private fun ScaledRoom(scale: Float, content: @Composable () -> Unit) {
 private fun Room(
     layout: RoomLayout, isOpen: (Zone) -> Boolean, onToggle: (Zone) -> Unit, animate: Boolean, skip: RoomSkipState,
     drag: RoomDrag, hover: Zone?, scale: Float,
-    onEdit: (PantryEntry) -> Unit, onMore: (Zone) -> Unit, onMove: (PantryEntry, Zone, Float?, Float?) -> Unit,
-    onPinch: (Boolean) -> Unit,
+    onEdit: (PantryEntry) -> Unit, onMore: (Zone) -> Unit, onMove: (List<PantryEntry>, Zone, Float?, Float?) -> Unit,
+    onPinch: (Boolean) -> Unit, onBatches: (RoomTile) -> Unit,
     actions: app.mypantry.fridge.ui.RowActions? = null,
 ) {
     // The gesture loop lives as long as the room; it reads the latest of these (a door opening mid-drag mustn't restart it).
-    val now = rememberUpdatedState(RoomInput(layout, isOpen, onToggle, onEdit, onMore, onMove, onPinch, skip::tap))
+    val onTile: (RoomTile) -> Unit = { t -> if (t.grouped) onBatches(t) else onEdit(t.entry) }
+    val now = rememberUpdatedState(RoomInput(layout, isOpen, onToggle, onTile, onMore, onMove, onPinch, skip::tap))
     Box(
         Modifier.size(RoomGeometry.WIDTH.dp, RoomGeometry.HEIGHT.dp).background(Kitchen.Wall)
             .semantics { isTraversalGroup = true }
             .pointerInput(scale) { roomGestures(drag, scale) { now.value } },
     ) {
-        Furniture(bagCount = layout.inZone(Zone.Bag).size + (layout.overflow(Zone.Bag)?.hidden ?: 0))
+        // Counts are items (batches), not tiles: a group of 3 cucumbers is 3 items.
+        Furniture(bagCount = layout.itemCount(Zone.Bag))
         RoomGeometry.zones.forEach { z ->
-            val n = layout.inZone(z.zone).size + (layout.overflow(z.zone)?.hidden ?: 0)
+            val n = layout.itemCount(z.zone)
             ZoneLabel(z.zone, n, closed = z.zone in doorZones && !isOpen(z.zone))
         }
         // One door node each (so the hinge animates both ways): open doors sit under the food,
@@ -440,8 +454,8 @@ private fun Room(
             if (o) CloseStrip(d, first = doors.first { it.zone == d.zone } == d, onToggle)
         }
         layout.tiles.forEach { t ->
-            key(t.entry.stock.id) {
-                ItemTile(t, hiddenBehindDoor = t.zone in doorZones && !isOpen(t.zone), drag, animate, skip, onEdit, onMove, actions)
+            key(t.key) {
+                ItemTile(t, hiddenBehindDoor = t.zone in doorZones && !isOpen(t.zone), drag, animate, skip, onTile, onMove, actions)
             }
         }
         layout.overflows.forEach { o ->
@@ -451,7 +465,7 @@ private fun Room(
             val home = homeFor(t.entry.product.home, t.entry.categoryName, t.entry.product.name, t.entry.product.variant)
             Glow(home, Kitchen.HomeGlow, Kitchen.HomeGlowFill)
             if (hover != null && hover != home) Glow(hover, Kitchen.Alert, Kitchen.HoverGlowFill)
-            key(t.entry.stock.id) { DraggedTile(t, drag, lift = animate) }
+            key(t.key) { DraggedTile(t, drag, lift = animate) }
         }
     }
 }
@@ -459,8 +473,9 @@ private fun Room(
 /** The latest room state and callbacks, for the gesture loop. */
 private class RoomInput(
     val layout: RoomLayout, val isOpen: (Zone) -> Boolean, val onToggle: (Zone) -> Unit,
-    val onEdit: (PantryEntry) -> Unit, val onMore: (Zone) -> Unit,
-    val onMove: (PantryEntry, Zone, Float?, Float?) -> Unit, val onPinch: (Boolean) -> Unit,
+    /** A tap on a tile: one batch edits it, a group opens its batches. */
+    val onTile: (RoomTile) -> Unit, val onMore: (Zone) -> Unit,
+    val onMove: (List<PantryEntry>, Zone, Float?, Float?) -> Unit, val onPinch: (Boolean) -> Unit,
     /** A finger went down: true if it skipped a running group animation. */
     val skipTap: () -> Boolean,
 ) {
@@ -531,10 +546,14 @@ private suspend fun PointerInputScope.roomGestures(drag: RoomDrag, scale: Float,
                             val t = drag.tile
                             val zone = zoneAt(p.x, p.y)
                             if (t != null && zone != null && !(zone == t.zone && t.slot.contains(p.x, p.y))) {
-                                drag.settlingId = t.entry.stock.id
+                                // All of the tile's batches move (one Undo). Joining the same food already in that
+                                // zone, the tile there stays put; otherwise the tile slides from the drop point.
+                                val target = zone.stored + "@" + t.entry.roomGroupKey()
+                                val joins = target != t.key && input().layout.tiles.any { it.key == target }
+                                drag.settlingId = t.key
                                 drag.dropFrom = p - drag.grab
-                                drag.droppedId = t.entry.stock.id
-                                input().onMove(t.entry, zone, p.x, p.y)
+                                drag.droppedId = if (joins) null else target
+                                input().onMove(t.batches, zone, p.x, p.y)
                             }
                             drag.tile = null
                             end.consume()
@@ -542,7 +561,7 @@ private suspend fun PointerInputScope.roomGestures(drag: RoomDrag, scale: Float,
                         GestureEnd.Tap -> {
                             val i = input()
                             when (hit) {
-                                is RoomHit.Tile -> i.onEdit(hit.tile.entry)
+                                is RoomHit.Tile -> i.onTile(hit.tile)
                                 is RoomHit.More -> i.onMore(hit.zone)
                                 is RoomHit.Strip -> i.onToggle(hit.zone)
                                 null -> Unit
@@ -768,18 +787,39 @@ internal fun roomPicture(e: PantryEntry, failed: Set<String>? = emptySet()): Roo
 /** A tile's TalkBack actions, besides double-tap to edit. */
 internal sealed interface TileAction {
     data class MoveTo(val zone: Zone) : TileAction
+    data object OpenBatches : TileAction
     data object UseUp : TileAction
     data object Delete : TileAction
 }
 
-/** "Move to …" for every other zone, then (when [removable]) "Use up Milk" and "Delete Milk". */
-internal fun tileActionLabels(t: RoomTile, removable: Boolean = true): List<Pair<String, TileAction>> =
-    Zone.entries.filter { it != t.zone }.map { "Move to ${it.title}" to TileAction.MoveTo(it) } +
-        if (!removable) emptyList()
-        else listOf("Use up ${t.entry.product.name}" to TileAction.UseUp, "Delete ${t.entry.product.name}" to TileAction.Delete)
+/**
+ * "Move to …" for every other zone (a group: all its batches), then (when [removable]) "Use up Milk"
+ * and "Delete Milk". On a group those two act on the batch to eat first, and "Open batches" comes first.
+ */
+internal fun tileActionLabels(t: RoomTile, removable: Boolean = true): List<Pair<String, TileAction>> {
+    val name = t.entry.product.name
+    val moves = Zone.entries.filter { it != t.zone }.map { "Move to ${it.title}" to TileAction.MoveTo(it) }
+    val open = if (t.grouped) listOf("Open batches" to TileAction.OpenBatches) else emptyList()
+    val remove = when {
+        !removable -> emptyList()
+        t.grouped -> listOf("Use up $name, the batch to eat first" to TileAction.UseUp, "Delete $name, the batch to eat first" to TileAction.Delete)
+        else -> listOf("Use up $name" to TileAction.UseUp, "Delete $name" to TileAction.Delete)
+    }
+    return open + moves + remove
+}
 
-/** What TalkBack says for a tile, e.g. "Milk, Cravendale, in Fridge, 2, eat soon". */
-internal fun tileDescription(t: RoomTile): String = buildList {
+/**
+ * What TalkBack says for a tile, e.g. "Milk, Cravendale, in Fridge, 2, eat soon"; a group:
+ * "Cucumber, 2 batches, 3 in total, in Fridge, eat soon" (eat soon when any batch is due).
+ */
+internal fun tileDescription(t: RoomTile): String = if (t.grouped) buildList {
+    add(t.entry.product.name)
+    t.entry.product.variant.takeIf { it.isNotBlank() }?.let(::add)
+    add("${t.batches.size} batches")
+    add("${formatQty(t.total)} in total")
+    add("in ${t.zone.title}")
+    if (t.soon) add("eat soon")
+}.joinToString(", ") else buildList {
     add(t.entry.product.name)
     t.entry.product.brand.takeIf { it.isNotBlank() }?.let(::add)
     add("in ${t.zone.title}")
@@ -795,11 +835,11 @@ internal fun tileDescription(t: RoomTile): String = buildList {
 @Composable
 private fun ItemTile(
     t: RoomTile, hiddenBehindDoor: Boolean, drag: RoomDrag, animate: Boolean, skip: RoomSkipState,
-    onEdit: (PantryEntry) -> Unit, onMove: (PantryEntry, Zone, Float?, Float?) -> Unit,
+    onTile: (RoomTile) -> Unit, onMove: (List<PantryEntry>, Zone, Float?, Float?) -> Unit,
     actions: app.mypantry.fridge.ui.RowActions? = null,
 ) {
     val desc = tileDescription(t)
-    val id = t.entry.stock.id
+    val id = t.key
     val pos = remember { Animatable(Offset(t.slot.x, t.slot.y), Offset.VectorConverter) }
     // Restarts on a skip too: a sliding tile then snaps to its final slot.
     LaunchedEffect(t.slot, skip.skips) {
@@ -818,11 +858,12 @@ private fun ItemTile(
                     contentDescription = desc
                     role = Role.Button
                     traversalIndex = RoomGeometry.traversal(t.zone, t.slot)
-                    onClick("Edit") { onEdit(t.entry); true }
+                    onClick(if (t.grouped) "Open batches" else "Edit") { onTile(t); true }
                     customActions = tileActionLabels(t, removable = actions != null).map { (label, what) ->
                         CustomAccessibilityAction(label) {
                             when (what) {
-                                is TileAction.MoveTo -> onMove(t.entry, what.zone, null, null)
+                                is TileAction.MoveTo -> onMove(t.batches, what.zone, null, null)
+                                TileAction.OpenBatches -> onTile(t)
                                 TileAction.UseUp -> actions?.onUseUp?.invoke(t.entry)
                                 TileAction.Delete -> actions?.onDelete?.invoke(t.entry)
                             }
@@ -838,7 +879,7 @@ private fun ItemTile(
 private fun TileFace(t: RoomTile) {
     Box(Modifier.size(RoomGeometry.SLOT_W.dp, RoomGeometry.SLOT_H.dp)) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-            FoodPicture(t.entry, 46.dp, photos = true)
+            FoodPicture(t.pictureEntry, 46.dp, photos = true)
             Text(
                 t.entry.product.name, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 color = Kitchen.Ink, fontSize = iconTextSize(11.dp), lineHeight = iconTextSize(14.dp), fontWeight = FontWeight.Bold,
@@ -850,11 +891,11 @@ private fun TileFace(t: RoomTile) {
             Box(Modifier.offset(39.dp, 1.dp).size(12.dp).background(Kitchen.Ink.copy(alpha = 0.6f), CircleShape))
             Box(Modifier.offset(40.dp, 2.dp).size(10.dp).background(Kitchen.Alert, CircleShape).border(2.dp, Color.White, CircleShape))
         }
-        if (t.entry.stock.qty > 1.0) {
+        t.badge?.let { badge ->
             Box(
                 Modifier.offset(1.dp, 0.dp).height(18.dp).widthIn(min = 20.dp).background(Kitchen.Ink, RoundedCornerShape(9.dp)).padding(horizontal = 5.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(formatQty(t.entry.stock.qty), color = Color.White, fontSize = iconTextSize(11.dp), lineHeight = iconTextSize(18.dp), fontWeight = FontWeight.ExtraBold) }
+            ) { Text(badge, color = Color.White, fontSize = iconTextSize(11.dp), lineHeight = iconTextSize(18.dp), fontWeight = FontWeight.ExtraBold) }
         }
     }
 }
@@ -1088,5 +1129,93 @@ private fun ZoneSheet(
                 }
             }
         }
+    }
+}
+
+/**
+ * A grouped tile's batches ("Cucumber, 2 batches"): each with its brand, when it was added, its
+ * estimated date, how much is left and, on the one to eat first, an "Eat first" marker. Tap a batch
+ * to edit it; Use up and Delete are the usual actions (with Undo); "Move to…" moves just that batch.
+ * Theme colours and line icons only; every button is at least 48 dp; text scales with the font.
+ */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun BatchSheet(
+    t: RoomTile, onDismiss: () -> Unit, onEdit: (PantryEntry) -> Unit, onMove: (PantryEntry, Zone) -> Unit,
+    actions: app.mypantry.fridge.ui.RowActions?,
+) {
+    val name = t.entry.product.name
+    val colors = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+    ) {
+        Text(
+            batchSheetTitle(t), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp).semantics { heading() },
+        )
+        LazyColumn(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(t.batches, key = { it.stock.id }) { e ->
+                val added = e.stock.addedOn.shortLabel()
+                val first = e.stock.id == t.entry.stock.id
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant)) {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clickable(onClickLabel = "Edit", role = Role.Button) { onEdit(e) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                e.product.brand.ifBlank { "No brand" }, style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold, color = colors.onSurface, modifier = Modifier.weight(1f),
+                            )
+                            if (first) {
+                                Row(
+                                    Modifier.padding(start = 8.dp).background(colors.secondaryContainer, RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    androidx.compose.material3.Icon(
+                                        app.mypantry.fridge.ui.LineIcons.Clock, contentDescription = null,
+                                        tint = colors.onSecondaryContainer, modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        "Eat first", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                                        color = colors.onSecondaryContainer, modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                        val left = formatQty(e.stock.qty) + (e.stock.unit?.let { " $it" } ?: "") + " left"
+                        val date = app.mypantry.fridge.domain.UseByEdit.of(e.stock.addedOn, e.stock.useByDays, e.stock.useByDate).dateLine(e.stock.addedOn)
+                        listOf("Added $added", date, left).forEach {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        }
+                    }
+                    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        if (actions != null) {
+                            BatchButton(app.mypantry.fridge.ui.LineIcons.Check, "Use up", "Use up $name, added $added") { actions.onUseUp(e) }
+                            BatchButton(app.mypantry.fridge.ui.LineIcons.Trash, "Delete", "Delete $name, added $added") { actions.onDelete(e) }
+                        }
+                        MoveToButton(t.zone, "$name, added $added", onMove = { onMove(e, it) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "Cucumber, 2 batches" (the sheet stays open while its tile does, even with one batch left). */
+internal fun batchSheetTitle(t: RoomTile): String =
+    t.entry.product.name + ", " + if (t.batches.size == 1) "1 batch" else "${t.batches.size} batches"
+
+@Composable
+private fun BatchButton(icon: ImageVector, label: String, description: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = description }) {
+        androidx.compose.material3.Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(label, modifier = Modifier.padding(start = 6.dp))
     }
 }

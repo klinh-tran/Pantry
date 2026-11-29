@@ -134,7 +134,8 @@ UPDATE StockItem SET userPhotoPath = :newPath WHERE userPhotoPath = :oldPath;
 
 -- The room only arranges what's in the pantry: binned lines keep their old place for Restore, but take no slot.
 inZone:
-SELECT id, shelfOrder FROM StockItem WHERE location = ? AND deletedAt IS NULL;
+SELECT s.id, s.shelfOrder, s.productId, p.name, p.variant FROM StockItem s JOIN Product p ON p.id = s.productId
+WHERE s.location = ? AND s.deletedAt IS NULL;
 
 allPlaces:
 SELECT s.id, s.productId, s.location, s.shelfOrder, p.name, p.variant, p.home, c.name AS categoryName

@@ -559,11 +559,15 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
      * Moves an item in the room: dropped at ([x], [y]) design px, or with no point ("Move to…")
      * to the end of [zone]. Offers Undo; nothing happens if it's already there.
      */
-    fun moveItem(stockId: Long, zone: Zone, x: Float? = null, y: Float? = null) {
-        val name = entries.value.firstOrNull { it.stock.id == stockId }?.product?.name
+    fun moveItem(stockId: Long, zone: Zone, x: Float? = null, y: Float? = null) = moveItems(listOf(stockId), zone, x, y)
+
+    /** A Room tile's batches (one food) moved together: one transaction, one Undo. */
+    fun moveItems(stockIds: List<Long>, zone: Zone, x: Float? = null, y: Float? = null) {
+        if (stockIds.isEmpty()) return
+        val name = entries.value.firstOrNull { it.stock.id in stockIds }?.product?.name
         viewModelScope.launch {
             val r = withContext(writer) {
-                runCatching { c.stock.moveToSpot(stockId, zone, c.products, x, y) }
+                runCatching { c.stock.moveBatchesToSpot(stockIds, zone, c.products, x, y) }
                     .also { if (it.getOrNull() is MoveResult.Moved) noteChanges() }
             }
             r.onSuccess { if (it is MoveResult.Moved) offer(movedText(name, zone, it.hiddenWithItem), UndoAction.Places(it.snapshot)) }
