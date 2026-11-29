@@ -96,12 +96,14 @@ fun App(container: AppContainer) {
     val saveResult by vm.saveResult.collectAsStateWithLifecycle()
     val savedCount by vm.savedCount.collectAsStateWithLifecycle()
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    // System back closes Settings. Only composed while Settings is open, so a platform
+    var showBin by rememberSaveable { mutableStateOf(false) } // "Recently deleted", inside Settings
+    val closeSettingsPage = { if (showBin) showBin = false else showSettings = false }
+    // System back closes Settings (or its Recently deleted page first). Only composed while Settings is open, so a platform
     // without a back dispatcher can't fail on launch.
     if (showSettings) {
         NavigationEventHandler(
             state = rememberNavigationEventState(NavigationEventInfo.None),
-            onBackCompleted = { showSettings = false },
+            onBackCompleted = { closeSettingsPage() },
         )
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -129,9 +131,9 @@ fun App(container: AppContainer) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(if (showSettings) "Settings" else tabs[tab].second) },
+                    title = { Text(if (showSettings && showBin) "Recently deleted" else if (showSettings) "Settings" else tabs[tab].second) },
                     navigationIcon = {
-                        if (showSettings) TextButton(onClick = { showSettings = false }) { Text("‹ Back") }
+                        if (showSettings) TextButton(onClick = { closeSettingsPage() }) { Text("‹ Back") }
                         else Box(Modifier.padding(start = 8.dp).size(52.dp)) { Mascot(theme, mood, 52.dp) }
                     },
                     actions = {
@@ -163,6 +165,11 @@ fun App(container: AppContainer) {
             Box(Modifier.padding(padding)) {
               CompositionLocalProvider(LocalPoofingId provides poofingId) {
                 when {
+                    showSettings && showBin -> {
+                        val bin by vm.bin.collectAsStateWithLifecycle()
+                        val nowMillis = androidx.compose.runtime.remember(bin, today) { kotlin.time.Clock.System.now().toEpochMilliseconds() }
+                        app.mypantry.fridge.ui.BinScreen(bin, nowMillis, onRestore = vm::restoreFromBin, onDeleteForever = vm::deleteForever)
+                    }
                     showSettings -> SettingsScreen(
                         pantryView ?: PantryView.Scroll, vm::setPantryView,
                         choice, autoNow, vm::setTheme, fallingFx ?: true, vm::setFallingFx,
@@ -174,6 +181,7 @@ fun App(container: AppContainer) {
                                 onExportWithoutPhotos = vm::exportWithoutPhotos,
                             )
                         },
+                        onOpenBin = { showBin = true },
                     )
                     tab == 0 -> PantryScreen(
                         entries, pantryView, today, query, { query = it }, onEdit, onDelta,

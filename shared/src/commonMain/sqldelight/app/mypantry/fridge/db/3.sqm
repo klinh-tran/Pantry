@@ -1,0 +1,2 @@
+-- Version 3 -> 4: the "Recently deleted" bin. NULL = in the pantry; else when it was deleted (epoch ms).
+ALTER TABLE StockItem ADD COLUMN deletedAt INTEGER;

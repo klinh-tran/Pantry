@@ -463,7 +463,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                     is ParseResult.Failed -> BackupUi.Message(r.message, error = true)
                     is ParseResult.Ok -> BackupUi.Review(
                         r.contents, c.backup.preview(r.contents, ImportMode.Merge),
-                        currentItems = c.stock.all().size, currentProducts = c.products.search("").size,
+                        currentItems = c.stock.liveCount().toInt(), currentProducts = c.products.search("").size,
                     )
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -596,7 +596,28 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    // ---------- Recently deleted ----------
+
+    /** The bin, newest first. */
+    val bin: StateFlow<List<PantryEntry>> =
+        c.stock.observeBin().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Restore: back in the pantry as it was. */
+    fun restoreFromBin(stockId: Long) = io { if (c.stock.restore(stockId)) noteChanges() }
+
+    /** Delete forever (after the bin screen's confirm); its photo file goes too if no other line uses it. */
+    fun deleteForever(stockId: Long) = io {
+        val photo = c.stock.deleteForever(stockId) ?: return@io
+        deletePhotoIfUnused(current(photo))
+    }
+
     init {
+        // Bin lines older than 14 days go when the app opens (there is no background worker), photos too.
+        io {
+            runCatching {
+                c.stock.purgeBin(Clock.System.now().toEpochMilliseconds()).forEach { deletePhotoIfUnused(current(it)) }
+            }
+        }
         // Photo files no line uses (a retake, a cancelled form) are tidied on launch. Recent ones
         // are kept: a form that hasn't been saved yet may still be using them.
         io {

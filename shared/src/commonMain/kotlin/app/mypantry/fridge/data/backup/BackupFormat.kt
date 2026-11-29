@@ -66,6 +66,8 @@ data class StockRow(
     val note: String = "",
     /** Added in schema 3; older backups have none and get the default (Open Food Facts image). */
     val showOwnPhoto: Boolean = false,
+    /** Added in schema 4: in "Recently deleted" since (epoch ms), or null = in the pantry (all older backups). */
+    val deletedAt: Long? = null,
 )
 
 @Serializable data class AliasRow(val rawText: String, val productId: Long)
