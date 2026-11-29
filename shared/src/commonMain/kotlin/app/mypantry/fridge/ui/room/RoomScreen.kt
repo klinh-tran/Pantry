@@ -26,9 +26,11 @@ import app.mypantry.fridge.domain.zoneAt
 import app.mypantry.fridge.domain.GestureEnd
 import app.mypantry.fridge.domain.Pinch
 import app.mypantry.fridge.domain.RoomGesture
+import app.mypantry.fridge.domain.RoomSkip
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -63,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -199,6 +202,8 @@ private val doorZones = listOf(Zone.Cupboard, Zone.Fridge, Zone.Freezer, Zone.Un
 /** Door hinge time and curve, as in the demo: transform .5s cubic-bezier(.3,.7,.3,1); the face fades in half that (.25s). */
 private const val DOOR_MS = 500
 private val DoorEasing = CubicBezierEasing(0.3f, 0.7f, 0.3f, 1f)
+/** The demo's tile slide time (ms). */
+private const val SLIDE_MS = 200
 /** CSS "ease", the demo's tile slide. */
 private val CssEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 
@@ -241,6 +246,35 @@ private class RoomDrag {
     }
 }
 
+/**
+ * "Tap to skip" on screen: [RoomSkip]'s rules with a monotonic clock. [skips] is read by the tiles
+ * and doors, which restart on it and snap to where the room already has them.
+ */
+@Stable
+private class RoomSkipState {
+    private val rules = RoomSkip(doorMs = DOOR_MS.toLong(), slideMs = SLIDE_MS.toLong())
+    private val clock = kotlin.time.TimeSource.Monotonic.markNow()
+    private fun now() = clock.elapsedNow().inWholeMilliseconds
+    var skips by mutableIntStateOf(0)
+        private set
+    private var last: Map<Long, RoomGeometry.Rect>? = null
+
+    fun actionStarted(motion: Boolean, doorsMove: Boolean) = rules.actionStarted(now(), motion, doorsMove)
+
+    /** The room's arrangement changed: counts the items that moved (none on the first layout). */
+    fun layoutChanged(layout: RoomLayout, motion: Boolean) {
+        val places = layout.tiles.associate { it.entry.stock.id to it.slot }
+        val before = last
+        last = places
+        if (before != null) rules.layoutChanged(now(), places.count { (id, slot) -> before[id] != slot }, motion)
+    }
+
+    /** A finger went down on the room. True = it skipped a running animation (the touch is used up). */
+    fun tap(): Boolean = rules.tap(now()).also { if (it) skips = rules.skips }
+
+    fun animates(motion: Boolean): Boolean = rules.animates(now(), motion)
+}
+
 /** What a finger landed on, in the room's own gesture handling (tiles, "+N" and close strips have no clickable). */
 private sealed interface RoomHit {
     data class Tile(val tile: RoomTile) : RoomHit
@@ -271,6 +305,8 @@ fun RoomScreen(
     var sheetZone by rememberSaveable { mutableStateOf<String?>(null) }
     val reduced = rememberReducedMotion()
     val drag = remember { RoomDrag() }
+    val skip = remember { RoomSkipState() }
+    LaunchedEffect(layout) { skip.layoutChanged(layout, motion = !reduced) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { drag.cancel() }
     val hover by remember { derivedStateOf { drag.hoverZone() } }
     // Hovering a closed door while dragging opens it.
@@ -300,7 +336,10 @@ fun RoomScreen(
             val bar = subcompose("bar") {
                 RoomBar(
                     modifier = if (covered) Modifier.clearAndSetSemantics {} else Modifier,
-                    onPutAway = { open = doorZones.map { it.stored }; onPutAway() }, onAdd = onAdd,
+                    onPutAway = {
+                        skip.actionStarted(motion = !reduced, doorsMove = doorZones.any { it.stored !in open })
+                        open = doorZones.map { it.stored }; onPutAway()
+                    }, onAdd = onAdd,
                     onReset = { confirmReset = true }, onHelp = { showHelp = true },
                 )
             }.map { it.measure(Constraints(maxWidth = w)) }
@@ -314,7 +353,7 @@ fun RoomScreen(
                         Room(
                             layout, isOpen = { it.stored in open },
                             onToggle = { z -> open = if (z.stored in open) open - z.stored else open + z.stored },
-                            animate = !reduced, drag = drag, hover = hover, scale = scale,
+                            animate = !reduced, skip = skip, drag = drag, hover = hover, scale = scale,
                             onEdit = onEdit, onMore = { sheetZone = it.stored }, onMove = onMove,
                             onPinch = { enter -> if (enter != fullScreen) onToggleFullScreen() },
                             actions = actions,
@@ -346,7 +385,7 @@ fun RoomScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { confirmReset = false; open = listOf(Zone.Fridge.stored); onReset() }) { Text("Reset room") }
+                TextButton(onClick = { confirmReset = false; skip.actionStarted(motion = !reduced, doorsMove = open.toSet() != setOf(Zone.Fridge.stored)); open = listOf(Zone.Fridge.stored); onReset() }) { Text("Reset room") }
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
         )
@@ -374,14 +413,14 @@ private fun ScaledRoom(scale: Float, content: @Composable () -> Unit) {
 
 @Composable
 private fun Room(
-    layout: RoomLayout, isOpen: (Zone) -> Boolean, onToggle: (Zone) -> Unit, animate: Boolean,
+    layout: RoomLayout, isOpen: (Zone) -> Boolean, onToggle: (Zone) -> Unit, animate: Boolean, skip: RoomSkipState,
     drag: RoomDrag, hover: Zone?, scale: Float,
     onEdit: (PantryEntry) -> Unit, onMore: (Zone) -> Unit, onMove: (PantryEntry, Zone, Float?, Float?) -> Unit,
     onPinch: (Boolean) -> Unit,
     actions: app.mypantry.fridge.ui.RowActions? = null,
 ) {
     // The gesture loop lives as long as the room; it reads the latest of these (a door opening mid-drag mustn't restart it).
-    val now = rememberUpdatedState(RoomInput(layout, isOpen, onToggle, onEdit, onMore, onMove, onPinch))
+    val now = rememberUpdatedState(RoomInput(layout, isOpen, onToggle, onEdit, onMore, onMove, onPinch, skip::tap))
     Box(
         Modifier.size(RoomGeometry.WIDTH.dp, RoomGeometry.HEIGHT.dp).background(Kitchen.Wall)
             .semantics { isTraversalGroup = true }
@@ -396,12 +435,12 @@ private fun Room(
         // squashed to their hinge with an edge strip that closes them; closed doors cover their zone.
         doors.forEach { d ->
             val o = isOpen(d.zone)
-            key(d) { DoorView(d, o, animate, layout, onToggle, Modifier.zIndex(if (o) 0f else 3f)) }
+            key(d) { DoorView(d, o, animate, skip, layout, onToggle, Modifier.zIndex(if (o) 0f else 3f)) }
             if (o) CloseStrip(d, first = doors.first { it.zone == d.zone } == d, onToggle)
         }
         layout.tiles.forEach { t ->
             key(t.entry.stock.id) {
-                ItemTile(t, hiddenBehindDoor = t.zone in doorZones && !isOpen(t.zone), drag, animate, onEdit, onMove, actions)
+                ItemTile(t, hiddenBehindDoor = t.zone in doorZones && !isOpen(t.zone), drag, animate, skip, onEdit, onMove, actions)
             }
         }
         layout.overflows.forEach { o ->
@@ -421,6 +460,8 @@ private class RoomInput(
     val layout: RoomLayout, val isOpen: (Zone) -> Boolean, val onToggle: (Zone) -> Unit,
     val onEdit: (PantryEntry) -> Unit, val onMore: (Zone) -> Unit,
     val onMove: (PantryEntry, Zone, Float?, Float?) -> Unit, val onPinch: (Boolean) -> Unit,
+    /** A finger went down: true if it skipped a running group animation. */
+    val skipTap: () -> Boolean,
 ) {
     fun visible(z: Zone) = z !in doorZones || isOpen(z)
     fun hit(p: Offset): RoomHit? {
@@ -442,6 +483,16 @@ private suspend fun PointerInputScope.roomGestures(drag: RoomDrag, scale: Float,
     fun design(o: Offset) = Offset(o.x / density, o.y / density)
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        if (input().skipTap()) {
+            // Tap to skip: everything is already in its final place; this touch does nothing else
+            // (no edit, no lift, no door), up to the last finger leaving.
+            down.consume()
+            do {
+                val ev = awaitPointerEvent()
+                ev.changes.forEach { it.consume() }
+            } while (ev.changes.any { it.pressed })
+            return@awaitEachGesture
+        }
         val start = design(down.position)
         val hit = input().hit(start)
         if (hit != null) down.consume()
@@ -572,9 +623,17 @@ private fun Furniture(bagCount: Int) {
 
 /** A door, squashed towards its hinge when open (~0.2 s; at once with reduced motion). */
 @Composable
-private fun DoorView(d: Door, open: Boolean, animate: Boolean, layout: RoomLayout, onToggle: (Zone) -> Unit, modifier: Modifier) {
-    val p by animateFloatAsState(if (open) 1f else 0f, if (animate) tween(DOOR_MS, easing = DoorEasing) else snap(), label = "door")
-    val face by animateFloatAsState(if (open) 0f else 1f, if (animate) tween(DOOR_MS / 2) else snap(), label = "doorFace")
+private fun DoorView(d: Door, open: Boolean, animate: Boolean, skip: RoomSkipState, layout: RoomLayout, onToggle: (Zone) -> Unit, modifier: Modifier) {
+    val hinge = remember { Animatable(if (open) 1f else 0f) }
+    val faceIn = remember { Animatable(if (open) 0f else 1f) }
+    // Restarts on a skip too: the door then snaps to where it is going.
+    LaunchedEffect(open, skip.skips) {
+        val moving = skip.animates(animate)
+        launch { if (moving) hinge.animateTo(if (open) 1f else 0f, tween(DOOR_MS, easing = DoorEasing)) else hinge.snapTo(if (open) 1f else 0f) }
+        launch { if (moving) faceIn.animateTo(if (open) 0f else 1f, tween(DOOR_MS / 2)) else faceIn.snapTo(if (open) 0f else 1f) }
+    }
+    val p = hinge.value
+    val face = faceIn.value
     val squash = 1f - p * (1f - d.kind.squash)
     val first = doors.first { it.zone == d.zone } == d
     val label = "Open ${d.zone.title}"
@@ -728,18 +787,19 @@ internal fun tileDescription(t: RoomTile): String = buildList {
  */
 @Composable
 private fun ItemTile(
-    t: RoomTile, hiddenBehindDoor: Boolean, drag: RoomDrag, animate: Boolean,
+    t: RoomTile, hiddenBehindDoor: Boolean, drag: RoomDrag, animate: Boolean, skip: RoomSkipState,
     onEdit: (PantryEntry) -> Unit, onMove: (PantryEntry, Zone, Float?, Float?) -> Unit,
     actions: app.mypantry.fridge.ui.RowActions? = null,
 ) {
     val desc = tileDescription(t)
     val id = t.entry.stock.id
     val pos = remember { Animatable(Offset(t.slot.x, t.slot.y), Offset.VectorConverter) }
-    LaunchedEffect(t.slot) {
+    // Restarts on a skip too: a sliding tile then snaps to its final slot.
+    LaunchedEffect(t.slot, skip.skips) {
         val target = Offset(t.slot.x, t.slot.y)
         val from = drag.dropFrom.takeIf { drag.droppedId == id }
         if (from != null) { pos.snapTo(from); drag.droppedId = null }
-        if (animate && pos.value != target) pos.animateTo(target, tween(200, easing = CssEase)) else pos.snapTo(target)
+        if (skip.animates(animate) && pos.value != target) pos.animateTo(target, tween(SLIDE_MS, easing = CssEase)) else pos.snapTo(target)
     }
     Box(
         Modifier.zIndex(1f).offset { IntOffset(pos.value.x.dp.roundToPx(), pos.value.y.dp.roundToPx()) }
