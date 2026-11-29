@@ -117,9 +117,9 @@ fun PagesView(
         }
 
         val current = pager.currentPage.coerceIn(0, (groups.size - 1).coerceAtLeast(0))
-        // Leave room for the "+ Add" button on the right.
+        // Leave room for the round + button on the right.
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 88.dp),
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = AddButtonSpace.PAGES_BOTTOM_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ArrowButton("‹", "Previous page", enabled = current > 0) { go(current - 1) }

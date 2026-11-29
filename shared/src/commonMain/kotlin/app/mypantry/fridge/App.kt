@@ -3,7 +3,6 @@ package app.mypantry.fridge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -174,7 +173,7 @@ fun App(container: AppContainer) {
                 }
             },
             floatingActionButton = {
-                if (!showSettings && tab != 2) ExtendedFloatingActionButton(onClick = { vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); vm.resetPhotoSuggestions(); adding = true }) { Text("+ Add") }
+                if (!showSettings && tab != 2) app.mypantry.fridge.ui.AddButton(onClick = { vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); vm.resetPhotoSuggestions(); adding = true })
             },
             snackbarHost = { undo?.let { u -> UndoBar(u, motion, onUndo = { vm.undoUseUp(u.id) }, onHide = { vm.hideUndo(u.id) }, onHold = { vm.holdUndo(u.id) }, onRelease = { vm.releaseUndo(u.id) }) } },
         ) { padding ->
