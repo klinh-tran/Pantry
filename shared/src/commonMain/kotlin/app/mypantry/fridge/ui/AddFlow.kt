@@ -64,6 +64,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationEventHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import app.mypantry.fridge.db.Category
+import app.mypantry.fridge.domain.text
 import app.mypantry.fridge.domain.formatQty
 import app.mypantry.fridge.domain.FieldLimits
 import app.mypantry.fridge.domain.AddNext
@@ -123,7 +124,7 @@ fun AddFlow(
         receiptPhotosText = "" // read and deleted by the view model
         if (r.forms.isNotEmpty()) {
             if (lines.isEmpty()) staggered = r.forms.size
-            lines = lines + r.forms
+            lines = lines + r.forms.map { it.withSuggestedUseBy(categories) } // receipts have no dates: "Usually best within"
             receiptMessage = null
             stage = AddStage.Review
         } else {
@@ -141,7 +142,7 @@ fun AddFlow(
         }
         if (r.found && form.name.isNotBlank()) {
             if (lines.isEmpty()) staggered = 1
-            lines = lines + form
+            lines = lines + form.withSuggestedUseBy(categories)
             stage = AddStage.Review
         } else {
             draft = form
@@ -420,7 +421,7 @@ private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemF
                     TextButton(onClick = onDetails) { Text("Details") }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(f.name, { onChange(f.copy(name = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_NAME).withSuggestedCategory(categories)) }, label = { Text(suggestedLabel("Item name", SUGGESTED_NAME in f.suggested)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.name, { onChange(f.copy(name = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_NAME).withSuggestedCategory(categories).withSuggestedUseBy(categories)) }, label = { Text(suggestedLabel("Item name", SUGGESTED_NAME in f.suggested)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(f.brand, { onChange(f.copy(brand = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_BRAND)) }, label = { Text(suggestedLabel("Brand", SUGGESTED_BRAND in f.suggested)) }, singleLine = true, modifier = Modifier.weight(1f))
                         OutlinedTextField(f.variant, { onChange(f.copy(variant = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_VARIANT)) }, label = { Text(suggestedLabel("Flavour / type", SUGGESTED_VARIANT in f.suggested)) }, singleLine = true, modifier = Modifier.weight(1f))
@@ -445,7 +446,7 @@ private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemF
                     }
                     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                         categories.forEach { c ->
-                            DropdownMenuItem(text = { Text("${c.emoji}  ${c.name}") }, onClick = { onChange(f.copy(categoryId = c.id, categoryGuessed = false)); open = false })
+                            DropdownMenuItem(text = { Text("${c.emoji}  ${c.name}") }, onClick = { onChange(f.copy(categoryId = c.id, categoryGuessed = false).withSuggestedUseBy(categories)); open = false })
                         }
                     }
                 }
@@ -459,8 +460,12 @@ private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemF
                     Text("×", style = MaterialTheme.typography.titleLarge, color = cs.error, modifier = Modifier.clearAndSetSemantics {})
                 }
             }
-            f.useByDays?.let {
-                Text("Use within $it ${if (it == 1L) "day" else "days"}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            val hint = if (SUGGESTED_USE_BY in f.suggested) f.useWithinSuggestion(categories) else null
+            when {
+                hint != null -> Text("${hint.text()} · Suggested", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                else -> f.useByDays?.let {
+                    Text("Use within $it ${if (it == 1L) "day" else "days"}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
             }
             when {
                 f.receiptNote == RECEIPT_CHECK && f.receiptFingerprint() == f.receiptGuess ->

@@ -37,7 +37,7 @@ import app.mypantry.fridge.domain.Stamp
 import app.mypantry.fridge.domain.stampFor
 import app.mypantry.fridge.domain.label
 import app.mypantry.fridge.domain.matches
-import app.mypantry.fridge.domain.sortedForEatSoonEntries
+import app.mypantry.fridge.domain.eatSoonEntries
 import app.mypantry.fridge.domain.MealIdea
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -126,12 +126,13 @@ fun EatSoonScreen(
     entries: List<PantryEntry>, today: LocalDate, onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit,
     actions: RowActions? = null,
 ) {
-    if (entries.isEmpty()) {
-        EmptyMessage("Nothing to eat up yet.")
+    val soon = entries.eatSoonEntries(today)
+    if (soon.isEmpty()) {
+        EmptyMessage(if (entries.isEmpty()) "Nothing to eat up yet." else "Nothing needs eating soon.")
         return
     }
     LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(entries.sortedForEatSoonEntries(), key = { it.stock.id }) { e -> ActionItemCard(e, today, onEdit, onDelta, actions) }
+        items(soon, key = { it.stock.id }) { e -> ActionItemCard(e, today, onEdit, onDelta, actions) }
     }
 }
 

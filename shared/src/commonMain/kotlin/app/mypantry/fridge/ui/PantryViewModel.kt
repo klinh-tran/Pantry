@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mypantry.fridge.data.AppContainer
 import app.mypantry.fridge.db.Category
+import app.mypantry.fridge.domain.UseWithin
+import app.mypantry.fridge.domain.useWithin
 import app.mypantry.fridge.domain.PantryEntry
 import app.mypantry.fridge.domain.FallingFx
 import app.mypantry.fridge.domain.PantryView
@@ -173,6 +175,42 @@ fun ItemForm.withSuggestedCategory(categories: List<Category>): ItemForm {
     if (!auto) return this
     return copy(categoryId = categories.idForName(suggestedCategoryName()) ?: categories.otherId(), categoryGuessed = true)
 }
+
+/** [ItemForm.suggested] mark: the use-by days are the "Usually best within" suggestion (re-suggested as the name changes). */
+const val SUGGESTED_USE_BY = "useBy"
+/** [ItemForm.suggested] mark: the user set, changed or cleared the use-by, so it is never suggested again. */
+const val USE_BY_CHOSEN = "useByChosen"
+
+/** The "Usually best within" suggestion for what the form describes now (its category and name), or null. */
+fun ItemForm.useWithinSuggestion(categories: List<Category>): UseWithin? =
+    useWithin(categories.firstOrNull { it.id == categoryId }?.name, name, variant)
+
+/** No use-by date or days of its own. */
+val ItemForm.hasNoUseBy: Boolean get() = useByDays == null && useByDate == null
+
+/**
+ * New items and review lines only: while the use-by is empty (or still the suggestion), fill in
+ * the suggested days, marked "Suggested", following the name and category. Anything entered wins
+ * and is never replaced, and an existing item is never changed here (its form offers "Use this").
+ */
+fun ItemForm.withSuggestedUseBy(categories: List<Category>): ItemForm {
+    if (stockId != null || USE_BY_CHOSEN in suggested) return this
+    val isSuggestion = SUGGESTED_USE_BY in suggested
+    if (!hasNoUseBy && !isSuggestion) return this // a date that came with it (or was typed) wins
+    val s = useWithinSuggestion(categories)
+    return when {
+        s != null -> copy(useByDays = s.days.toLong(), useByDate = null, suggested = suggested + SUGGESTED_USE_BY)
+        isSuggestion -> copy(useByDays = null, useByDate = null, suggested = suggested - SUGGESTED_USE_BY) // no longer fits
+        else -> this
+    }
+}
+
+/** The user set, changed or cleared the use-by: theirs from now on. */
+fun ItemForm.withChosenUseBy(u: UseByEdit): ItemForm = withUseBy(u).copy(suggested = suggested - SUGGESTED_USE_BY + USE_BY_CHOSEN)
+
+/** "Use this" on an item that has no use-by: the suggested days, counted from when it was added. */
+fun ItemForm.withUseThis(categories: List<Category>): ItemForm =
+    useWithinSuggestion(categories)?.let { withChosenUseBy(UseByEdit(it.days.toLong(), null)) } ?: this
 
 fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 
