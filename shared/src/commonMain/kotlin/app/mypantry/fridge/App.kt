@@ -266,6 +266,7 @@ fun App(container: AppContainer) {
             val lookup by vm.lookup.collectAsStateWithLifecycle()
             val receipt by vm.receipt.collectAsStateWithLifecycle()
             val receiptPhotos by vm.receiptPhotos.collectAsStateWithLifecycle()
+            val receiptCheck by vm.receiptCheck.collectAsStateWithLifecycle()
             val photoSuggestions by vm.photoSuggestions.collectAsStateWithLifecycle()
             AddFlow(
                 categories, saving, motion, saveResult,
@@ -278,6 +279,7 @@ fun App(container: AppContainer) {
                 onClose = { adding = false; vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); vm.resetPhotoSuggestions(); vm.releaseCheer() },
                 photos = photoSuggestions, photoSuggestOn = photoSuggestOn,
                 onWantPhotos = vm::wantPhotos, onDismissPhoto = vm::dismissPhoto,
+                receiptCheck = receiptCheck, onLeaveReview = vm::leaveReview,
             )
         }
         when (val b = backup) {

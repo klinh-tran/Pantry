@@ -115,6 +115,8 @@ fun AddFlow(
     /** Receipt photo suggestions: what's been found, the Settings switch, and asking/dismissing. */
     photos: PhotoSuggestUi = PhotoSuggestUi(), photoSuggestOn: Boolean = false,
     onWantPhotos: (List<app.mypantry.fridge.domain.PhotoQuery>) -> Unit = {}, onDismissPhoto: (String) -> Unit = {},
+    /** The read receipt's total and line prices (view model memory only); dropped by [onLeaveReview]. */
+    receiptCheck: ReceiptCheck? = null, onLeaveReview: () -> Unit = {},
 ) {
     var stage by rememberSaveable { mutableStateOf(AddStage.Choose) }
     var lines by rememberSaveable(stateSaver = ItemFormListSaver) { mutableStateOf(emptyList<ItemForm>()) }
@@ -150,7 +152,12 @@ fun AddFlow(
             undoShowing = false
         }
     }
-    LaunchedEffect(stage) { if (stage != AddStage.Review) undoShowing = false }
+    LaunchedEffect(stage) {
+        if (stage != AddStage.Review) {
+            undoShowing = false
+            onLeaveReview() // the receipt's prices and total don't outlive Review
+        }
+    }
     val leaveCamera = { onCancelLookup(); stage = if (lines.isEmpty()) AddStage.Choose else AddStage.Review }
     var receiptMessage by rememberSaveable { mutableStateOf<String?>(null) }
     // Back or Cancel on the receipt screen: the view model stops any reading and deletes every receipt photo.
@@ -244,6 +251,7 @@ fun AddFlow(
             AddStage.Review -> ReviewLines(
                 lines = lines, categories = categories, saving = saving, motion = motion, staggered = staggered,
                 error = (saveResult as? SaveResult.Failed)?.message,
+                banner = receiptBanner(lines, receiptCheck),
                 onChange = { i, f -> lines = lines.toMutableList().also { it[i] = f } },
                 onRemove = { i -> takeOff(ReviewBulk.removeAt(lines, i)) },
                 onRemoveCheckThis = { takeOff(ReviewBulk.removeCheckThis(lines)) },
@@ -392,6 +400,7 @@ private fun SourceCard(title: String, sub: String, primary: Boolean = false, onC
 @Composable
 private fun ReviewLines(
     lines: List<ItemForm>, categories: List<Category>, saving: Boolean, motion: Boolean, staggered: Int, error: String?,
+    banner: String? = null,
     onChange: (Int, ItemForm) -> Unit, onRemove: (Int) -> Unit, onEditDetails: (Int) -> Unit,
     onAddLine: () -> Unit, onBack: () -> Unit, onConfirm: () -> Unit,
     photos: PhotoSuggestUi = PhotoSuggestUi(), onDismissPhoto: (String) -> Unit = {},
@@ -416,6 +425,17 @@ private fun ReviewLines(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
+            // The receipt's total against the lines (and a screen's item count). Wraps at any font size; never blocks Confirm.
+            if (banner != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).semantics {
+                        contentDescription = "Receipt check: $banner"
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                ) { Text(banner, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
+            }
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
