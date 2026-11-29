@@ -50,17 +50,28 @@ import app.mypantry.fridge.domain.daysLeft
 import app.mypantry.fridge.domain.formatQty
 import kotlinx.datetime.LocalDate
 
-/** Official image, else user photo, else emoji. Coil is used only here. */
 /** Pictures to try in order: the chosen source first, then the other one; the emoji comes after both. */
 fun imageOrder(imageUrl: String?, photoPath: String?, showOwnPhoto: Boolean): List<String> =
     (if (showOwnPhoto) listOf(photoPath, imageUrl) else listOf(imageUrl, photoPath)).filterNotNull()
 
+/**
+ * An item's picture: official image, else user photo; with neither, a built-in category's line icon
+ * in its pale circle filling the slot ([categoryName]), else the category's emoji. Coil is used only here.
+ */
 @Composable
-fun ItemImage(imageUrl: String?, photoPath: String?, emoji: String, size: Dp = 56.dp, showOwnPhoto: Boolean = false) {
-    // Chosen source (official image by default), then the other, then the emoji; a failed load (offline, file gone) falls through.
+fun ItemImage(
+    imageUrl: String?, photoPath: String?, emoji: String, size: Dp = 56.dp, showOwnPhoto: Boolean = false,
+    categoryName: String? = null,
+) {
+    // Chosen source (official image by default), then the other, then the icon or emoji; a failed load (offline, file gone) falls through.
     var urlFailed by remember(imageUrl) { mutableStateOf(false) }
     var photoFailed by remember(photoPath) { mutableStateOf(false) }
     val model = imageOrder(imageUrl.takeIf { !urlFailed }, photoPath.takeIf { !photoFailed }, showOwnPhoto).firstOrNull()
+    val icon = app.mypantry.fridge.domain.noPhotoIcon(hasPicture = model != null, categoryName)
+    if (icon != null) {
+        IconBadge(LineIcons.of(icon), size)
+        return
+    }
     Box(
         Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
@@ -155,7 +166,7 @@ fun ItemCard(entry: PantryEntry, today: LocalDate, onClick: () -> Unit, onDelta:
     Card(Modifier.fillMaxWidth().then(poofMod).then(modifier).clickable(onClickLabel = "Edit ${entry.product.name}", onClick = onClick)) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ItemImage(entry.product.officialImageUrl, entry.stock.userPhotoPath, entry.categoryEmoji, showOwnPhoto = entry.stock.showOwnPhoto)
+                ItemImage(entry.product.officialImageUrl, entry.stock.userPhotoPath, entry.categoryEmoji, showOwnPhoto = entry.stock.showOwnPhoto, categoryName = entry.categoryName)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(entry.product.name, fontWeight = FontWeight.SemiBold, maxLines = lines, overflow = TextOverflow.Ellipsis)

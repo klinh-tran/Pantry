@@ -116,7 +116,7 @@ fun EditSheet(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ItemImage(f.imageUrl, f.photoPath, category?.emoji ?: f.emoji, size = 72.dp, showOwnPhoto = f.showOwnPhoto)
+                ItemImage(f.imageUrl, f.photoPath, category?.emoji ?: f.emoji, size = 72.dp, showOwnPhoto = f.showOwnPhoto, categoryName = category?.name)
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("Photo", fontWeight = FontWeight.SemiBold)

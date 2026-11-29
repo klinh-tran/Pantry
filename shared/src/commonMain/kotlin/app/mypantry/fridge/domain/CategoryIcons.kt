@@ -22,3 +22,10 @@ private val builtInIcons: Map<String, CategoryIcon> = mapOf(
  * a category the user added: it keeps showing its own emoji.
  */
 fun categoryIconFor(name: String): CategoryIcon? = builtInIcons[name.trim().lowercase()]
+
+/**
+ * What an item without a picture shows instead ([hasPicture] = an image or photo will load): a
+ * built-in category's line icon, or null for its stored emoji (a category the user added, or none).
+ */
+fun noPhotoIcon(hasPicture: Boolean, categoryName: String?): CategoryIcon? =
+    if (hasPicture || categoryName == null) null else categoryIconFor(categoryName)

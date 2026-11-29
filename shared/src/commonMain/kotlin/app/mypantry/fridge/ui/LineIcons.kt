@@ -235,18 +235,26 @@ private fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {
  */
 @androidx.compose.runtime.Composable
 fun CategoryBadge(name: String, emoji: String, size: androidx.compose.ui.unit.Dp = 28.dp) {
+    val icon = app.mypantry.fridge.domain.categoryIconFor(name)
+    if (icon != null) IconBadge(LineIcons.of(icon), size)
+    else PaleCircle(size) { androidx.compose.material3.Text(emoji, fontSize = iconTextSize(size * 0.5f)) }
+}
+
+/** A line icon in the small pale circle (categories, recipes): one look everywhere. Decorative. */
+@androidx.compose.runtime.Composable
+fun IconBadge(icon: ImageVector, size: androidx.compose.ui.unit.Dp = 28.dp) {
     val cs = androidx.compose.material3.MaterialTheme.colorScheme
+    PaleCircle(size) {
+        androidx.compose.material3.Icon(icon, contentDescription = null, tint = cs.onSecondaryContainer, modifier = androidx.compose.ui.Modifier.size(size * 0.62f))
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun PaleCircle(size: androidx.compose.ui.unit.Dp, content: @androidx.compose.runtime.Composable () -> Unit) {
     androidx.compose.foundation.layout.Box(
         androidx.compose.ui.Modifier.size(size)
-            .background(cs.secondaryContainer, androidx.compose.foundation.shape.CircleShape)
+            .background(androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.CircleShape)
             .clearAndSetSemantics {},
         contentAlignment = androidx.compose.ui.Alignment.Center,
-    ) {
-        val icon = app.mypantry.fridge.domain.categoryIconFor(name)
-        if (icon != null) {
-            androidx.compose.material3.Icon(LineIcons.of(icon), contentDescription = null, tint = cs.onSecondaryContainer, modifier = androidx.compose.ui.Modifier.size(size * 0.62f))
-        } else {
-            androidx.compose.material3.Text(emoji, fontSize = iconTextSize(size * 0.5f))
-        }
-    }
+    ) { content() }
 }

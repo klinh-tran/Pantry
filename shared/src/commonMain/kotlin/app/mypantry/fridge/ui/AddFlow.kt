@@ -177,7 +177,7 @@ fun AddFlow(
         },
     )
 
-    val emojiFor = { f: ItemForm -> categories.firstOrNull { it.id == f.categoryId }?.emoji ?: "🛒" }
+    val pictureFor = { f: ItemForm -> categories.firstOrNull { it.id == f.categoryId }.let { (it?.name ?: "") to (it?.emoji ?: "🛒") } }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
       Box(Modifier.fillMaxSize().safeDrawingPadding()) { // drawn outside the Scaffold, so keep clear of system bars
@@ -224,7 +224,7 @@ fun AddFlow(
                 onRead = { onReadReceipt(receiptPhotos) },
                 onCancel = leaveReceipt,
             )
-            AddStage.Filing -> FilingAnimation(lines.filter { it.name.isNotBlank() }.map(emojiFor), onDone = { filingDone = true })
+            AddStage.Filing -> FilingAnimation(lines.filter { it.name.isNotBlank() }.map(pictureFor), onDone = { filingDone = true })
         }
       }
     }
@@ -417,7 +417,7 @@ private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemF
             f.receiptRaw?.let { Text("Read as: $it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    ItemImage(f.imageUrl, f.photoPath, category?.emoji ?: "🛒", showOwnPhoto = f.showOwnPhoto)
+                    ItemImage(f.imageUrl, f.photoPath, category?.emoji ?: "🛒", showOwnPhoto = f.showOwnPhoto, categoryName = category?.name)
                     TextButton(onClick = onDetails) { Text("Details") }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -484,7 +484,7 @@ private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemF
 
 /** Door swings open, items hop onto the shelves (up to 6 shown), door closes, then [onDone]. */
 @Composable
-private fun FilingAnimation(emojis: List<String>, onDone: () -> Unit) {
+private fun FilingAnimation(emojis: List<Pair<String, String>>, onDone: () -> Unit) {
     val shown = emojis.take(6)
     val clock = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -511,7 +511,7 @@ private fun FilingAnimation(emojis: List<String>, onDone: () -> Unit) {
             Fridge(170.dp, 224.dp, doorAngle) {
                 Box(Modifier.offset(y = 74.dp).fillMaxWidth().height(3.dp).background(Shelf))
                 Box(Modifier.offset(y = 148.dp).fillMaxWidth().height(3.dp).background(Shelf))
-                shown.forEachIndexed { k, emoji ->
+                shown.forEachIndexed { k, (categoryName, emoji) ->
                     val start = 0.5f + k * 0.28f
                     Box(
                         Modifier.offset(x = if (k % 2 == 0) 16.dp else 96.dp, y = (12 + (k / 2) * 74).dp).size(44.dp)
@@ -525,7 +525,10 @@ private fun FilingAnimation(emojis: List<String>, onDone: () -> Unit) {
                             }
                             .background(Color.White, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center,
-                    ) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
+                    ) {
+                        val icon = app.mypantry.fridge.domain.categoryIconFor(categoryName)
+                        if (icon != null) IconBadge(LineIcons.of(icon), 36.dp) else Text(emoji, style = MaterialTheme.typography.titleLarge)
+                    }
                 }
             }
         }

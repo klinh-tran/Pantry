@@ -18,6 +18,14 @@ class CategoryIconsTest {
         assertEquals(10, SeedCategories.mapNotNull { categoryIconFor(it.name) }.toSet().size) // no two alike
     }
 
+    @Test fun anItemWithoutAPictureShowsItsCategorysIconElseItsEmoji() {
+        assertEquals(CategoryIcon.Milk, noPhotoIcon(hasPicture = false, CategoryNames.DAIRY))
+        assertEquals(CategoryIcon.Snowflake, noPhotoIcon(hasPicture = false, CategoryNames.FROZEN))
+        assertNull(noPhotoIcon(hasPicture = true, CategoryNames.DAIRY)) // the photo or product image wins
+        assertNull(noPhotoIcon(hasPicture = false, "Baby food")) // a category the user added: its emoji
+        assertNull(noPhotoIcon(hasPicture = false, null))
+    }
+
     @Test fun cupboardAndOtherDiffer() {
         assertNotEquals(categoryIconFor(CategoryNames.CUPBOARD), categoryIconFor(CategoryNames.OTHER))
     }
