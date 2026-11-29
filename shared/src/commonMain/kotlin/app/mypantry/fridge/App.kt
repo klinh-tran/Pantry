@@ -190,6 +190,14 @@ fun App(container: AppContainer) {
                                 onImport = pickers.import, onDismiss = vm::dismissBackup,
                                 onExportWithoutPhotos = vm::exportWithoutPhotos,
                             )
+                            app.mypantry.fridge.ui.ClearAllDataSection(
+                                enabled = backup !is BackupUi.Busy,
+                                onExportFirst = { pickers.export(vm.backupFileName()) },
+                                onClear = {
+                                    vm.clearAllData()
+                                    editing = null; query = ""; tab = 0; showBin = false; showSettings = false // back to the empty pantry
+                                },
+                            )
                         },
                         onOpenBin = { showBin = true },
                     )

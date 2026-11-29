@@ -471,7 +471,6 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     /** "Export without photos" after [BackupUi.PhotosTooBig]: the same file, data only. */
     fun exportWithoutPhotos() {
         val tooBig = _backup.value as? BackupUi.PhotosTooBig ?: return
-        _backup.value = BackupUi.Idle
         exportTo(tooBig.sink, withPhotos = false)
     }
 
@@ -520,7 +519,6 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         val now = _backup.value
         if (now is BackupUi.Busy) return
         if (now is BackupUi.PhotosTooBig) io { now.sink.discard() } // nothing was saved: remove the empty file
-        _backup.value = BackupUi.Idle
     }
 
     /** null until the stored value has been read, so the Pantry tab never flashes the wrong layout. */
@@ -615,6 +613,23 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                 }
                 withContext(writer) { pass.markDone() }
             }
+        }
+    }
+
+    // ---------- Clear all data ----------
+
+    /**
+     * Settings → Clear all data (after typing DELETE): items, the bin, products, aliases, settings,
+     * streak, lookup cache and every photo file. Anything waiting to be undone is dropped first.
+     */
+    fun clearAllData() {
+        pendingUndo?.timer?.cancel()
+        pendingUndo = null
+        _undo.value = null
+        _cheer.value = null
+        viewModelScope.launch(writer) {
+            val ok = runCatching { c.wipe.clearAll() }.isSuccess
+            cheer(if (ok) "All cleared. A fresh, empty pantry." else "Couldn't clear everything. Please try again.")
         }
     }
 
