@@ -122,19 +122,18 @@ object LineIcons {
         }
     }
 
-    /** Frozen: an ice cube (a snowflake would look like the Christmas theme's falling snow). */
-    val IceCube: ImageVector by lazy {
-        icon("IceCube") {
-            line {
-                moveTo(6.5f, 8.5f); lineTo(13.5f, 8.5f); quadTo(16f, 8.5f, 16f, 11f); lineTo(16f, 17.5f); quadTo(16f, 20f, 13.5f, 20f)
-                lineTo(6.5f, 20f); quadTo(4f, 20f, 4f, 17.5f); lineTo(4f, 11f); quadTo(4f, 8.5f, 6.5f, 8.5f); close()
-            }
-            line {
-                moveTo(5.2f, 9f); lineTo(8.8f, 5f); quadTo(9.6f, 4f, 11f, 4f); lineTo(17.5f, 4f); quadTo(20f, 4f, 20f, 6.5f)
-                lineTo(20f, 13f); quadTo(20f, 14.3f, 19f, 15.2f); lineTo(16f, 18.2f)
-            }
-            line { moveTo(15.2f, 9.2f); lineTo(19.2f, 4.8f) }
-            line { moveTo(7f, 16f); lineTo(7f, 12.2f); quadTo(7f, 11.5f, 7.7f, 11.5f); lineTo(9.5f, 11.5f) }
+    /** Frozen: a thin-line snowflake (six arms, a small chevron on each). */
+    val Snowflake: ImageVector by lazy {
+        icon("Snowflake") {
+            line { moveTo(12f, 3f); lineTo(12f, 21f) }
+            line { moveTo(4.21f, 7.5f); lineTo(19.79f, 16.5f) }
+            line { moveTo(4.21f, 16.5f); lineTo(19.79f, 7.5f) }
+            line { moveTo(13.9f, 6.4f); lineTo(12f, 4.6f); lineTo(10.1f, 6.4f) }
+            line { moveTo(8.1f, 7.55f); lineTo(5.59f, 8.3f); lineTo(6.2f, 10.85f) }
+            line { moveTo(6.2f, 13.15f); lineTo(5.59f, 15.7f); lineTo(8.1f, 16.45f) }
+            line { moveTo(10.1f, 17.6f); lineTo(12f, 19.4f); lineTo(13.9f, 17.6f) }
+            line { moveTo(15.9f, 16.45f); lineTo(18.41f, 15.7f); lineTo(17.8f, 13.15f) }
+            line { moveTo(17.8f, 10.85f); lineTo(18.41f, 8.3f); lineTo(15.9f, 7.55f) }
         }
     }
 
@@ -172,6 +171,19 @@ object LineIcons {
         icon("Dots") { line { circle(6f, 12f, 1f); circle(12f, 12f, 1f); circle(18f, 12f, 1f) } }
     }
 
+    /** Meal ideas without a clearer icon: a fork and knife. */
+    val Utensils: ImageVector by lazy {
+        icon("Utensils") {
+            line { moveTo(6f, 3f); lineTo(6f, 8f); moveTo(8.5f, 3f); lineTo(8.5f, 8f); moveTo(11f, 3f); lineTo(11f, 8f) }
+            line { moveTo(6f, 8f); quadTo(6f, 11f, 8.5f, 11f); quadTo(11f, 11f, 11f, 8f) }
+            line { moveTo(8.5f, 11f); lineTo(8.5f, 21f) }
+            line { moveTo(17f, 21f); lineTo(17f, 3f); curveTo(19.5f, 4.5f, 20f, 9f, 19f, 12.5f); lineTo(17f, 12.5f) }
+        }
+    }
+
+    /** A meal idea's icon ([app.mypantry.fridge.domain.recipeIconFor]), else the fork and knife. */
+    fun recipe(name: String): ImageVector = app.mypantry.fridge.domain.recipeIconFor(name)?.let(::of) ?: Utensils
+
     /** The icon drawn for a built-in category. */
     fun of(icon: CategoryIcon): ImageVector = when (icon) {
         CategoryIcon.Carrot -> Carrot
@@ -179,11 +191,27 @@ object LineIcons {
         CategoryIcon.Milk -> Milk
         CategoryIcon.Bread -> Bread
         CategoryIcon.Salad -> Salad
-        CategoryIcon.IceCube -> IceCube
+        CategoryIcon.Snowflake -> Snowflake
         CategoryIcon.Boxes -> Boxes
         CategoryIcon.Cookie -> Cookie
         CategoryIcon.Cup -> Cup
         CategoryIcon.Dots -> Dots
+    }
+
+    /** Settings: a cog. */
+    val Cog: ImageVector by lazy {
+        icon("Cog") {
+            line {
+                moveTo(18.89f, 9.89f); lineTo(21.19f, 10.55f); lineTo(21.19f, 13.45f); lineTo(18.89f, 14.11f); lineTo(18.36f, 15.38f)
+                lineTo(19.52f, 17.47f); lineTo(17.47f, 19.52f); lineTo(15.38f, 18.36f); lineTo(14.11f, 18.89f); lineTo(13.45f, 21.19f)
+                lineTo(10.55f, 21.19f); lineTo(9.89f, 18.89f); lineTo(8.62f, 18.36f); lineTo(6.53f, 19.52f); lineTo(4.48f, 17.47f)
+                lineTo(5.64f, 15.38f); lineTo(5.11f, 14.11f); lineTo(2.81f, 13.45f); lineTo(2.81f, 10.55f); lineTo(5.11f, 9.89f)
+                lineTo(5.64f, 8.62f); lineTo(4.48f, 6.53f); lineTo(6.53f, 4.48f); lineTo(8.62f, 5.64f); lineTo(9.89f, 5.11f)
+                lineTo(10.55f, 2.81f); lineTo(13.45f, 2.81f); lineTo(14.11f, 5.11f); lineTo(15.38f, 5.64f); lineTo(17.47f, 4.48f)
+                lineTo(19.52f, 6.53f); lineTo(18.36f, 8.62f); close()
+            }
+            line { circle(12f, 12f, 3f) }
+        }
     }
 
     val Trash: ImageVector by lazy {
@@ -220,18 +248,26 @@ private fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {
  */
 @androidx.compose.runtime.Composable
 fun CategoryBadge(name: String, emoji: String, size: androidx.compose.ui.unit.Dp = 28.dp) {
+    val icon = app.mypantry.fridge.domain.categoryIconFor(name)
+    if (icon != null) IconBadge(LineIcons.of(icon), size)
+    else PaleCircle(size) { androidx.compose.material3.Text(emoji, fontSize = iconTextSize(size * 0.5f)) }
+}
+
+/** A line icon in the small pale circle (categories, recipes): one look everywhere. Decorative. */
+@androidx.compose.runtime.Composable
+fun IconBadge(icon: ImageVector, size: androidx.compose.ui.unit.Dp = 28.dp) {
     val cs = androidx.compose.material3.MaterialTheme.colorScheme
+    PaleCircle(size) {
+        androidx.compose.material3.Icon(icon, contentDescription = null, tint = cs.onSecondaryContainer, modifier = androidx.compose.ui.Modifier.size(size * 0.62f))
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun PaleCircle(size: androidx.compose.ui.unit.Dp, content: @androidx.compose.runtime.Composable () -> Unit) {
     androidx.compose.foundation.layout.Box(
         androidx.compose.ui.Modifier.size(size)
-            .background(cs.secondaryContainer, androidx.compose.foundation.shape.CircleShape)
+            .background(androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.CircleShape)
             .clearAndSetSemantics {},
         contentAlignment = androidx.compose.ui.Alignment.Center,
-    ) {
-        val icon = app.mypantry.fridge.domain.categoryIconFor(name)
-        if (icon != null) {
-            androidx.compose.material3.Icon(LineIcons.of(icon), contentDescription = null, tint = cs.onSecondaryContainer, modifier = androidx.compose.ui.Modifier.size(size * 0.62f))
-        } else {
-            androidx.compose.material3.Text(emoji, fontSize = iconTextSize(size * 0.5f))
-        }
-    }
+    ) { content() }
 }

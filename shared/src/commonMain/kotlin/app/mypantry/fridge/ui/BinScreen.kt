@@ -77,7 +77,7 @@ private fun BinRow(e: PantryEntry, nowMillis: Long, onRestore: () -> Unit, onDel
     Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ItemImage(e.product.officialImageUrl, e.stock.userPhotoPath, e.categoryEmoji, 48.dp, e.stock.showOwnPhoto)
+                ItemImage(e.product.officialImageUrl, e.stock.userPhotoPath, e.categoryEmoji, 48.dp, e.stock.showOwnPhoto, categoryName = e.categoryName)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(e.product.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,

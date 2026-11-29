@@ -213,7 +213,11 @@ private fun IdeaCard(idea: MealIdea, tonight: Boolean) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (tonight) Text("Tonight idea", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold)
-            Text("${idea.recipe.emoji}  ${idea.recipe.name}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(LineIcons.recipe(idea.recipe.name), 32.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(idea.recipe.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            }
             val soon = idea.have.filter { it.dueSoon }
             if (soon.isNotEmpty()) {
                 Text("Uses up soon: " + soon.joinToString { it.itemName }, fontWeight = FontWeight.Bold, color = if (tonight) fg else MaterialTheme.colorScheme.error)
