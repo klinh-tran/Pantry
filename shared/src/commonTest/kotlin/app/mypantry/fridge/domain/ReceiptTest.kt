@@ -46,7 +46,7 @@ class ReceiptTest {
 
     @Test fun suggestionsForPaperReceiptLines() {
         val g = items(paperReceipt).map(ReceiptText::guess)
-        assertEquals(ReceiptGuess("Semi skimmed milk", "", "2 l", CategoryNames.DAIRY), g[0])
+        assertEquals(ReceiptGuess("Semi skimmed milk", "", "", CategoryNames.DAIRY), g[0])
         assertEquals(ReceiptGuess("Cup noodles", "Nissin", "Chicken", CategoryNames.CUPBOARD), g[1])
         assertEquals("Seafood", g[2].variant)
         assertEquals(ReceiptGuess("Mi goreng", "Indomie", "", CategoryNames.CUPBOARD), g[3])
@@ -78,10 +78,10 @@ class ReceiptTest {
             list.map { it.raw to it.qty },
         )
         val g = list.map(ReceiptText::guess)
-        assertEquals(ReceiptGuess("Whole milk", "Sainsbury's", "4 pt", CategoryNames.DAIRY), g[0])
-        assertEquals(ReceiptGuess("Free range eggs", "Sainsbury's", "6 pack", CategoryNames.DAIRY), g[1])
-        assertEquals(ReceiptGuess("Wholemeal bread", "Hovis", "800 g", CategoryNames.BAKERY), g[2])
-        assertEquals(ReceiptGuess("Crisps", "Walkers", "6 pack", CategoryNames.SNACKS), g[3])
+        assertEquals(ReceiptGuess("Whole milk", "Sainsbury's", "", CategoryNames.DAIRY), g[0])
+        assertEquals(ReceiptGuess("Free range eggs", "Sainsbury's", "", CategoryNames.DAIRY), g[1])
+        assertEquals(ReceiptGuess("Wholemeal bread", "Hovis", "", CategoryNames.BAKERY), g[2])
+        assertEquals(ReceiptGuess("Crisps", "Walkers", "", CategoryNames.SNACKS), g[3])
     }
 
     @Test fun selfCheckoutScreen() {
@@ -101,9 +101,9 @@ class ReceiptTest {
             summary(text),
         )
         val g = items(text).map(ReceiptText::guess)
-        assertEquals("2.27 l", g[0].variant)
-        assertEquals(ReceiptGuess("Baked beans", "Heinz", "4 x 415 g", CategoryNames.CUPBOARD), g[2])
-        assertEquals(ReceiptGuess("Spreadable", "Lurpak", "500 g", CategoryNames.DAIRY), g[3])
+        assertEquals("", g[0].variant) // sizes stay out of Flavour / type
+        assertEquals(ReceiptGuess("Baked beans", "Heinz", "", CategoryNames.CUPBOARD), g[2])
+        assertEquals(ReceiptGuess("Spreadable", "Lurpak", "", CategoryNames.DAIRY), g[3])
     }
 
     @Test fun messyOcr() {

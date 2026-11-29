@@ -71,7 +71,7 @@ private val keywordTable: Map<String, String> = buildMap {
             "lettuce, iceberg, spinach, kale, cucumber, pepper, courgette, aubergine, mushroom, leek, celery, parsnip, swede, turnip, " +
             "beetroot, radish, pea, sugar snap, mangetout, sweetcorn, corn on the cob, green bean, runner bean, broad bean, asparagus, " +
             "brussels sprout, sprout, beansprout, pak choi, bok choy, butternut squash, pumpkin, ginger, chilli, chilly, herb, coriander, " +
-            "parsley, basil, mint, rocket, watercress, salad leaves, fruit, veg, vegetable")
+            "parsley, basil, mint, dill, chives, rocket, watercress, salad leaves, fruit, veg, vegetable")
         add(MEAT_FISH, "chicken, chicken breast, chicken thigh, drumstick, beef, pork, lamb, mince, minced beef, steak, bacon, ham, gammon, " +
             "sausage, chipolata, turkey, duck, venison, chorizo, salami, pepperoni, prosciutto, burger, meatball, liver, salmon, cod, " +
             "haddock, prawn, mackerel, trout, sea bass, kipper, fish, fillet, smoked salmon")
