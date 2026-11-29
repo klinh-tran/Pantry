@@ -124,6 +124,7 @@ import app.mypantry.fridge.domain.roomLayout
 import app.mypantry.fridge.ui.ItemCard
 import app.mypantry.fridge.ui.iconTextSize
 import app.mypantry.fridge.ui.imageOrder
+import app.mypantry.fridge.domain.FoodIcon
 import app.mypantry.fridge.ui.rememberReducedMotion
 import coil3.compose.AsyncImage
 import kotlinx.datetime.LocalDate
@@ -626,13 +627,13 @@ private fun DoorFace(d: Door, layout: RoomLayout) {
 /** The fridge door's little screen: a peek at what's inside and how many things to eat soon. */
 @Composable
 private fun FridgeDisplay(layout: RoomLayout, modifier: Modifier) {
-    val inside = layout.inZone(Zone.Fridge).take(6)
+    val inside = layout.fridgePeek()
     val soon = layout.soon
     Box(modifier.background(Color(0xFF0E1215), RoundedCornerShape(9.dp)).border(1.dp, Color(0xFF3A4248), RoundedCornerShape(9.dp))) {
         Column(Modifier.offset(6.dp, 8.dp).size(65.dp, 86.dp).background(Color(0xFF1D2A33), RoundedCornerShape(7.dp)).padding(start = 4.dp, top = 3.dp)) {
             Text("Inside", color = Color(0xFF9FD8F0), fontSize = iconTextSize(11.dp), lineHeight = iconTextSize(13.dp), fontWeight = FontWeight.Bold)
             inside.chunked(3).forEach { row ->
-                Row(Modifier.padding(top = 2.dp)) { row.forEach { t -> FoodPicture(t.entry, 19.dp, photos = false, shadow = false) } }
+                Row(Modifier.padding(top = 2.dp)) { row.forEach { e -> FoodPicture(e, 19.dp, photos = true, shadow = false) } }
             }
         }
         Column(Modifier.offset(6.dp, 102.dp).size(65.dp, 58.dp).background(Color(0xFF33231F), RoundedCornerShape(7.dp)).padding(start = 6.dp, top = 3.dp)) {
@@ -671,6 +672,26 @@ private fun CloseStrip(d: Door, first: Boolean, onToggle: (Zone) -> Unit) {
             else Modifier.clearAndSetSemantics {},
         ),
     )
+}
+
+/** The picture a tile (and the fridge door's peek) shows for an item. */
+internal sealed interface RoomPicture {
+    data class Image(val model: String) : RoomPicture
+    data class Icon(val icon: FoodIcon) : RoomPicture
+    data class Emoji(val emoji: String) : RoomPicture
+}
+
+/**
+ * The one rule for an item's picture in the room: its photo or Open Food Facts image (the chosen
+ * source first, skipping any in [failed] that didn't load), else its drawn food icon, else the
+ * category emoji. [failed] null = pictures off (drawings only).
+ */
+internal fun roomPicture(e: PantryEntry, failed: Set<String>? = emptySet()): RoomPicture {
+    if (failed != null) {
+        imageOrder(e.product.officialImageUrl, e.stock.userPhotoPath, e.stock.showOwnPhoto)
+            .firstOrNull { it !in failed }?.let { return RoomPicture.Image(it) }
+    }
+    return foodIconFor(e.product.name)?.let { RoomPicture.Icon(it) } ?: RoomPicture.Emoji(e.categoryEmoji)
 }
 
 /** What TalkBack says for a tile, e.g. "Milk, Cravendale, in Fridge, 2, eat soon". */
@@ -789,10 +810,9 @@ private fun Glow(zone: Zone, line: Color, fill: Color) {
 @Composable
 private fun FoodPicture(e: PantryEntry, size: Dp, photos: Boolean, shadow: Boolean = true) {
     var failed by remember(e.product.officialImageUrl, e.stock.userPhotoPath) { mutableStateOf(setOf<String>()) }
-    val model = if (photos) {
-        imageOrder(e.product.officialImageUrl, e.stock.userPhotoPath, e.stock.showOwnPhoto).firstOrNull { it !in failed }
-    } else null
-    val icon = remember(e.product.name) { foodIconFor(e.product.name) }
+    val pic = remember(e, failed, photos) { roomPicture(e, if (photos) failed else null) }
+    val model = (pic as? RoomPicture.Image)?.model
+    val icon = (pic as? RoomPicture.Icon)?.icon
     when {
         model != null -> Box(Modifier.padding(bottom = 2.dp).size(size - 2.dp)) {
             if (shadow) Box(Modifier.offset(y = 3.dp).matchParentSize().blur(3.dp, BlurredEdgeTreatment.Unbounded)

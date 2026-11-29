@@ -126,15 +126,14 @@ data class RoomOverflow(val zone: Zone, val slot: RoomGeometry.Rect, val hidden:
 /** [soon]: how many items in the whole room to eat soon (shown on the fridge door). */
 data class RoomLayout(val tiles: List<RoomTile>, val overflows: List<RoomOverflow>, val soon: Int = 0) {
     fun inZone(zone: Zone) = tiles.filter { it.zone == zone }
+    /** The fridge door's "Inside" peek: the items shown in the fridge, in shelf order, up to 6. */
+    fun fridgePeek(): List<PantryEntry> = inZone(Zone.Fridge).take(6).map { it.entry }
     fun overflow(zone: Zone) = overflows.firstOrNull { it.zone == zone }
 }
 
 /** Where an item is: its stored place, else (not placed yet, or an unknown value) its home. */
 fun PantryEntry.roomZone(): Zone =
     Zone.fromStored(stock.location) ?: homeFor(product.home, categoryName, product.name, product.variant)
-
-/** Eat soon: the same rule as the mascot and Eat soon tab (2 days or less, still some left). */
-fun PantryEntry.eatSoon(today: LocalDate): Boolean = stock.qty > 0 && (stock.daysLeft(today) ?: Int.MAX_VALUE) <= 2
 
 /**
  * Shelf orders: shelf * [SHELF_STRIDE] + position on that shelf. Older orders (0, 1, 2…, from
@@ -194,7 +193,7 @@ fun roomLayout(entries: List<PantryEntry>, today: LocalDate): RoomLayout {
             overflows += RoomOverflow(spec.zone, RoomGeometry.slot(spec.zone, spec.capacity - 1), a.hidden.size, a.shelves.flatten() + a.hidden)
         }
     }
-    return RoomLayout(tiles, overflows, entries.count { it.eatSoon(today) })
+    return RoomLayout(tiles, overflows, entries.eatSoonCount(today)) // the whole pantry, like the Eat soon tab
 }
 
 /** An item's place for the drop maths: its id and stored shelf order. */

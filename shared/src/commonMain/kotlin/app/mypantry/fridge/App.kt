@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.sp
 import app.mypantry.fridge.domain.PantryView
 import app.mypantry.fridge.domain.ThemeChoice
 import app.mypantry.fridge.domain.autoTheme
-import app.mypantry.fridge.domain.daysLeft
+import app.mypantry.fridge.domain.eatSoonCount
 import app.mypantry.fridge.domain.moodFor
 import app.mypantry.fridge.domain.roomZone
 import app.mypantry.fridge.ui.FallingEffects
@@ -132,7 +132,7 @@ fun App(container: AppContainer) {
         return
     }
     val theme = choice.resolve(today)
-    val soon = entries.count { e -> e.stock.qty > 0 && (e.stock.daysLeft(today) ?: Int.MAX_VALUE) <= 2 }
+    val soon = entries.eatSoonCount(today)
     val mood = moodFor(soon, cheer = cheer != null)
     val reducedMotion = rememberReducedMotion()
     // Decorative motion (falling effects and M5 animations) follows both reduced-motion and the effects switch.

@@ -125,6 +125,24 @@ fun List<PantryEntry>.stampFor(query: String): Stamp? {
 /** "3", "500 g", or "3 and 500 g". */
 fun List<HaveAmount>.label(): String = joinToString(" and ") { a -> formatQty(a.qty) + (a.unit?.let { " $it" } ?: "") }
 
+/**
+ * THE "eat soon" rule, the only one in the app: some left, and a use-by within [EAT_SOON_DAYS]
+ * days (or already past). The Eat soon tab, the mascot, Ideas, and the kitchen room's dots, door
+ * badge and TalkBack labels all use it.
+ */
+fun PantryEntry.eatSoon(today: kotlinx.datetime.LocalDate): Boolean =
+    stock.qty > 0 && (stock.daysLeft(today) ?: return false) <= EAT_SOON_DAYS
+
+/** Use-by within this many days (as in the demo: 3), or past it. */
+const val EAT_SOON_DAYS = 3
+
+/** What the Eat soon tab lists: [eatSoon] items, soonest first. Its size is the count shown everywhere else. */
+fun List<PantryEntry>.eatSoonEntries(today: kotlinx.datetime.LocalDate): List<PantryEntry> =
+    filter { it.eatSoon(today) }.sortedForEatSoonEntries()
+
+/** How many things want eating soon (mascot, room door badge): exactly the Eat soon tab's list. */
+fun List<PantryEntry>.eatSoonCount(today: kotlinx.datetime.LocalDate): Int = count { it.eatSoon(today) }
+
 /** Eat-soon order on entries: soonest use-by first, none last. */
 fun List<PantryEntry>.sortedForEatSoonEntries(): List<PantryEntry> =
     sortedWith(compareBy(nullsLast()) { it.stock.effectiveUseBy() })

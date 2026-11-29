@@ -3,6 +3,7 @@ package app.mypantry.fridge.domain
 import app.mypantry.fridge.db.Product
 import app.mypantry.fridge.db.StockItem
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -312,5 +313,76 @@ class RoomLayoutTest {
         }
         // The drawer front is at least 48 dp tall even when the room is shown at 0.41x.
         assertTrue(RoomGeometry.closeAreas.getValue(Zone.Freezer to RoomGeometry.Edge.Bottom).h * 0.41f >= 48f)
+    }
+
+    /** A pantry like the one on the phone: items in several zones, use-bys from past to none. */
+    private fun mixedPantry(): List<PantryEntry> = listOf(
+        e("Milk", location = "fridge", useBy = today.plus(1, kotlinx.datetime.DateTimeUnit.DAY)),
+        e("Ham", location = "fridge", useBy = today.plus(-1, kotlinx.datetime.DateTimeUnit.DAY)), // past use-by
+        e("Yoghurt", location = "fridge", useBy = today.plus(3, kotlinx.datetime.DateTimeUnit.DAY)), // last soon day
+        e("Cheese", location = "fridge", useBy = today.plus(4, kotlinx.datetime.DateTimeUnit.DAY)), // not yet
+        e("Bananas", location = "counter", useBy = today),
+        e("Peas", location = "freezer", useBy = today.plus(2, kotlinx.datetime.DateTimeUnit.DAY)),
+        e("Bread", location = "bag", useBy = today.plus(1, kotlinx.datetime.DateTimeUnit.DAY)),
+        e("Rice", location = "cupboard"), // no use-by
+        e("Cream", location = "fridge", qty = 0.0, useBy = today), // none left
+    )
+
+    @Test fun theDoorBadgeCountsExactlyWhatTheEatSoonTabLists() {
+        val pantry = mixedPantry()
+        val tab = pantry.eatSoonEntries(today)
+        assertEquals(listOf("Ham", "Bananas", "Milk", "Bread", "Peas", "Yoghurt"), tab.map { it.product.name }) // soonest first
+        val layout = roomLayout(pantry, today)
+        assertEquals(tab.size, layout.soon) // the whole pantry, not just the fridge
+        assertEquals(tab.size, pantry.eatSoonCount(today)) // the mascot's count too
+        assertEquals(0, roomLayout(emptyList(), today).soon)
+    }
+
+    @Test fun theRedDotIsOnExactlyTheTilesInTheEatSoonList() {
+        val pantry = mixedPantry()
+        val layout = roomLayout(pantry, today)
+        assertEquals(pantry.size, layout.tiles.size) // all shown, none behind "+N"
+        assertEquals(
+            pantry.eatSoonEntries(today).map { it.stock.id }.toSet(),
+            layout.tiles.filter { it.soon }.map { it.entry.stock.id }.toSet(),
+        )
+    }
+
+    @Test fun theFridgePeekShowsTheFridgesActualItemsWithTheirTilePictures() {
+        val ranch = e("Heinz Ranch sauce", location = "fridge", order = 0).let {
+            it.copy(product = it.product.copy(officialImageUrl = "https://images.openfoodfacts.org/ranch.jpg"))
+        }
+        val mayo = e("Truffle Mayo", location = "fridge", order = 1).let {
+            it.copy(stock = it.stock.copy(userPhotoPath = "/photos/mayo.jpg", showOwnPhoto = true))
+        }
+        val beans = e("Baked beans", location = "cupboard")
+        val layout = roomLayout(listOf(ranch, mayo, beans), today)
+        assertEquals(listOf(ranch, mayo), layout.fridgePeek())
+        val tilePictures = layout.inZone(Zone.Fridge).map { app.mypantry.fridge.ui.room.roomPicture(it.entry) }
+        val peekPictures = layout.fridgePeek().map { app.mypantry.fridge.ui.room.roomPicture(it) }
+        assertEquals(tilePictures, peekPictures)
+        assertEquals(
+            listOf(
+                app.mypantry.fridge.ui.room.RoomPicture.Image("https://images.openfoodfacts.org/ranch.jpg"),
+                app.mypantry.fridge.ui.room.RoomPicture.Image("/photos/mayo.jpg"),
+            ),
+            peekPictures,
+        )
+        // At most 6, in the order the fridge shows them.
+        val full = List(9) { e("Thing $it", location = "fridge", order = it.toLong()) }
+        assertEquals(full.take(6), roomLayout(full, today).fridgePeek())
+    }
+
+    @Test fun anEmptyFridgePeeksAtNothing() {
+        assertEquals(emptyList(), roomLayout(listOf(e("Rice", location = "cupboard")), today).fridgePeek())
+        assertEquals(emptyList(), roomLayout(emptyList(), today).fridgePeek())
+    }
+
+    @Test fun aPictureFallsBackFromPhotoToDrawingToEmoji() {
+        val milk = e("Milk", location = "fridge").let { it.copy(product = it.product.copy(officialImageUrl = "https://x/milk.jpg")) }
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.Image("https://x/milk.jpg"), app.mypantry.fridge.ui.room.roomPicture(milk))
+        // The image failed to load: the drawn icon, as on the tile.
+        assertTrue(app.mypantry.fridge.ui.room.roomPicture(milk, setOf("https://x/milk.jpg")) is app.mypantry.fridge.ui.room.RoomPicture.Icon)
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.Emoji("📦"), app.mypantry.fridge.ui.room.roomPicture(e("Zzyzx")))
     }
 }
