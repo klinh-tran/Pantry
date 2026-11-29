@@ -123,6 +123,37 @@ class BackupTest {
         settings.put(Streak.SAVED_KEY, "12")
     }
 
+    // ---------- Backups from early Room-mode builds (schema "4" with room fields) ----------
+
+    private fun earlyRoomBackup(): ByteArray =
+        JvmZipCodec.write(mapOf(DATA_ENTRY to java.io.File("src/androidHostTest/fixtures/room-v4-pre-merge-backup.json").readBytes()))
+
+    @Test fun earlyRoomModeBackupsImportEveryItemWithoutTheirPlaces() {
+        for (mode in listOf(ImportMode.Merge, ImportMode.Replace)) {
+            val phone = Phone()
+            val (s, _) = phone.backup.import(phone.parseOk(earlyRoomBackup()), mode, now)
+            assertEquals(3, s.stockAdded, "$mode")
+            val byName = phone.db.productQueries.selectAllProducts().executeAsList().associateBy { it.name }
+            val lines = phone.stock.all().associateBy { byName.values.first { p -> p.id == it.productId }.name }
+            assertEquals(setOf("Semi-skimmed milk", "Peas", "Bananas"), lines.keys, "$mode")
+            val milk = lines.getValue("Semi-skimmed milk")
+            assertEquals(2.0, milk.qty); assertEquals(5L, milk.useByDays); assertEquals("Top shelf", milk.note); assertEquals(null, milk.deletedAt)
+            assertEquals(LocalDate(2027, 5, 1), lines.getValue("Peas").useByDate)
+            assertEquals("bags", lines.getValue("Peas").unit)
+            assertEquals("5000128000017", byName.getValue("Semi-skimmed milk").barcode)
+            assertEquals(1, phone.db.receiptAliasQueries.selectAll().executeAsList().size, "$mode")
+        }
+    }
+
+    @Test fun otherUnknownFieldsStillMakeABackupDamaged() {
+        val phone = Phone()
+        val json = java.io.File("src/androidHostTest/fixtures/room-v4-pre-merge-backup.json").readText()
+            .replace("\"note\": \"Top shelf\"", "\"note\": \"Top shelf\", \"colour\": \"red\"")
+        val r = phone.backup.parse(JvmZipCodec.write(mapOf(DATA_ENTRY to json.encodeToByteArray())))
+        assertIs<ParseResult.Failed>(r)
+        assertEquals(BackupService.DAMAGED, r.message)
+    }
+
     // ---------- Round trip ----------
 
     @Test fun roundTripRestoresEverythingIncludingStreakAndSavedCount() {

@@ -12,6 +12,8 @@ import app.mypantry.fridge.domain.FieldLimits
 import app.mypantry.fridge.domain.ImageLinks
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -153,7 +155,7 @@ class BackupService(
         }
         if (version < 1) throw BackupException(DAMAGED)
         val file = try {
-            json.decodeFromJsonElement(BackupFile.serializer(), root)
+            json.decodeFromJsonElement(BackupFile.serializer(), withoutRoomFields(root))
         } catch (e: Exception) {
             throw BackupException(DAMAGED)
         }
@@ -324,6 +326,22 @@ class BackupService(
 }
 
 /** Returns what's wrong (for the message), or null if the backup is safe to import. */
+/**
+ * Fields only Room mode (Pantry 2) writes. Room builds from before the v1.1 merge saved them in
+ * "schema 4" backups, the same number as this app's. Those files import here: every item comes in,
+ * and only the room places (an item's zone and shelf order, a product's remembered home) are left
+ * out. Anything else unknown still makes the file count as damaged.
+ */
+private val ROOM_ONLY_FIELDS = mapOf("products" to setOf("home"), "stock" to setOf("location", "shelfOrder"))
+
+internal fun withoutRoomFields(root: JsonObject): JsonObject = JsonObject(
+    root.mapValues { (table, rows) ->
+        val drop = ROOM_ONLY_FIELDS[table]
+        if (drop == null || rows !is JsonArray) rows
+        else JsonArray(rows.map { row -> if (row is JsonObject) JsonObject(row - drop) else row })
+    },
+)
+
 fun validateBackup(f: BackupFile): String? {
     if (f.format != BACKUP_FORMAT) return "unknown format"
     val rows = f.categories.size + f.products.size + f.stock.size + f.aliases.size + f.settings.size
