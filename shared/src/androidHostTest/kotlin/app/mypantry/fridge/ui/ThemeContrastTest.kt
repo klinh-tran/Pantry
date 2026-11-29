@@ -30,6 +30,8 @@ class ThemeContrastTest {
         "use-by soon on tertiaryContainer" to (cs.onTertiaryContainer to cs.tertiaryContainer),
         "use-by today on errorContainer" to (cs.onErrorContainer to cs.errorContainer),
         "error text on background" to (cs.error to cs.background),
+        "swipe Use up" to (cs.onUseUpContainer to cs.useUpContainer),
+        "swipe Delete" to (cs.onErrorContainer to cs.errorContainer),
         "snackbar text" to (cs.inverseOnSurface to cs.inverseSurface),
         "snackbar Undo" to (cs.primaryContainer to cs.inverseSurface),
         // Fixed colours used on top of theme surfaces (white cards, review lines).
