@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +26,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -40,8 +38,20 @@ import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Width of the revealed "Use up" + "Delete" buttons. */
-private val REVEAL_WIDTH = 184.dp
+/** Each revealed button: wide enough for "Use up" / "Delete" on one line at the largest label size. */
+val SWIPE_BUTTON_WIDTH = 104.dp
+private val SWIPE_GAP = 8.dp
+/** Width of the revealed "Use up" + "Delete" buttons, with the gap between and after them. */
+private val REVEAL_WIDTH = SWIPE_BUTTON_WIDTH * 2 + SWIPE_GAP * 2
+
+/** "Use up" green (white text on it: 5.1:1); "Delete" uses the theme's error red. */
+val USE_UP_GREEN = androidx.compose.ui.graphics.Color(0xFF2E7D32)
+
+/** Largest the labels grow with the system font size; beyond it they stay this size so a word never breaks. */
+const val SWIPE_LABEL_MAX_SCALE = 1.3f
+
+/** Label size in dp for a font scale: 14 at 100%, growing with the setting up to [SWIPE_LABEL_MAX_SCALE]. */
+fun swipeLabelSize(fontScale: Float): Float = 14f * fontScale.coerceIn(1f, SWIPE_LABEL_MAX_SCALE)
 
 /**
  * A list row with "Use up" and "Delete" behind it: swipe right to reveal them, then tap one
@@ -72,18 +82,13 @@ fun SwipeActionsRow(
         if (open) {
             // Behind the row, on the left (revealed by swiping right). Only there while showing, so TalkBack never finds hidden buttons.
             Row(
-                Modifier.matchParentSize().padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                Modifier.matchParentSize(),
+                horizontalArrangement = Arrangement.spacedBy(SWIPE_GAP), verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilledTonalButton(
-                    onClick = { settleTo(0f); onUseUp() },
-                    modifier = Modifier.width(88.dp).fillMaxHeight().heightIn(min = 48.dp),
-                ) { Text("Use up", fontWeight = FontWeight.Bold, maxLines = 2) }
-                Button(
-                    onClick = { scope.launch { offset.snapTo(0f) }; onDelete() },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                    modifier = Modifier.width(88.dp).fillMaxHeight().heightIn(min = 48.dp),
-                ) { Text("Delete", fontWeight = FontWeight.Bold, maxLines = 2) }
+                RevealButton("✓", "Use up", USE_UP_GREEN, androidx.compose.ui.graphics.Color.White) { settleTo(0f); onUseUp() }
+                RevealButton("🗑", "Delete", MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError) {
+                    scope.launch { offset.snapTo(0f) }; onDelete()
+                }
             }
         }
         Box(
@@ -113,6 +118,31 @@ fun SwipeActionsRow(
                 }),
         ) {
             content({ action -> if (offset.value > 0f) settleTo(0f) else action() }, a11y)
+        }
+    }
+}
+
+/**
+ * One revealed action: a rounded rectangle the full height of the row, icon above a one-line label.
+ * The label grows with the font setting only up to [SWIPE_LABEL_MAX_SCALE], so it never wraps.
+ */
+@Composable
+private fun RevealButton(icon: String, label: String, container: androidx.compose.ui.graphics.Color, content: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+    val size = swipeLabelSize(LocalDensity.current.fontScale)
+    androidx.compose.material3.Surface(
+        onClick = onClick, color = container, contentColor = content,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        modifier = Modifier.width(SWIPE_BUTTON_WIDTH).fillMaxHeight().heightIn(min = 48.dp),
+    ) {
+        androidx.compose.foundation.layout.Column(
+            Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(icon, fontSize = iconTextSize(20.dp), modifier = Modifier.clearAndSetSemantics {})
+            Text(
+                label, fontSize = iconTextSize(size.dp), lineHeight = iconTextSize((size * 1.2f).dp), fontWeight = FontWeight.Bold,
+                maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+            )
         }
     }
 }
