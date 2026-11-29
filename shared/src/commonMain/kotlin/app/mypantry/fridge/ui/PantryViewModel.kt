@@ -449,6 +449,14 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    /**
+     * The snackbar was swiped away: the same as its time running out (it can't be undone any more,
+     * nothing else happens). Ignored if [id] isn't the one showing.
+     */
+    fun hideUndo(id: Long) {
+        pendingUndo?.takeIf { it.ui.id == id }?.let { finishUndo(it) }
+    }
+
     /** The snackbar's "Undo". */
     fun undo(id: Long) {
         when (pendingUndo?.takeIf { it.ui.id == id }?.action) {

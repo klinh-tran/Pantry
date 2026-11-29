@@ -185,7 +185,7 @@ fun App(container: AppContainer) {
             floatingActionButton = {
                 if (!showSettings && tab != 2 && !roomMode) ExtendedFloatingActionButton(onClick = startAdding) { Text("+ Add") }
             },
-            snackbarHost = { undo?.let { u -> UndoBar(u, onUndo = { vm.undo(u.id) }) } },
+            snackbarHost = { undo?.let { u -> UndoBar(u, motion, onUndo = { vm.undo(u.id) }, onHide = { vm.hideUndo(u.id) }) } },
         ) { padding ->
             Box(Modifier.padding(padding)) {
               CompositionLocalProvider(LocalPoofingId provides poofingId) {
