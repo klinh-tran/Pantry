@@ -610,6 +610,43 @@ class BackupTest {
         assertEquals(a.normalised().drop(3), b.normalised().drop(3))
     }
 
+    // Two kinds of "version 4" file exist: v1.1.0 (the bin, no room fields) and the early Room mode
+    // builds (room fields, no bin). Both import into v5, because every field is read by name.
+
+    @Test fun aVersion4BinBackupFromV110KeepsItsBinAndGetsSuggestedHomes() {
+        val a = Phone().apply { fill() }
+        val bananas = a.stock.all().first { it.userPhotoPath != null }.id
+        a.stock.moveToBin(bananas, binnedAt)
+        val v110 = a.rezip(a.backup.exportZip(now), { root ->
+            root.with("schemaVersion", JsonPrimitive(4))
+                .mapRows("stock") { _, r -> r.without("location", "shelfOrder") }
+                .mapRows("products") { _, r -> r.without("home") }
+        })
+        val b = Phone()
+        b.backup.import(b.parseOk(v110), ImportMode.Replace, now)
+        assertEquals(binnedAt, b.stock.all().single { it.deletedAt != null }.deletedAt)
+        assertEquals(3L, b.stock.liveCount())
+        assertEquals(listOf("fridge" to 0L), b.zoneOf("Semi-skimmed milk")) // placed by its suggested home
+        assertEquals("counter", b.stock.all().single { it.deletedAt != null }.location) // binned lines get a place for Restore
+    }
+
+    @Test fun anEarlyRoomModeBackupMarkedVersion4KeepsItsPlaces() {
+        val a = Phone().apply { fill() }
+        val early = a.rezip(a.backup.exportZip(now), { root ->
+            root.with("schemaVersion", JsonPrimitive(4)).mapRows("stock") { _, r -> r.without("deletedAt") }
+        })
+        val b = Phone()
+        b.backup.import(b.parseOk(early), ImportMode.Replace, now)
+        assertEquals(a.normalised(), b.normalised()) // places and homes exactly, nothing binned
+        assertTrue(b.stock.all().all { it.deletedAt == null })
+    }
+
+    @Test fun backupsAreVersion5Now() {
+        val a = Phone().apply { fill() }
+        val data = Json.parseToJsonElement(JvmZipCodec.read(a.backup.exportZip(now)).getValue(DATA_ENTRY).decodeToString()).jsonObject
+        assertEquals("5", data["schemaVersion"].toString())
+    }
+
     @Test fun hostileRoomValuesAreIgnoredOrClamped() {
         val a = Phone().apply { fill() }
         val zip = a.rezip(a.backup.exportZip(now), { root ->
