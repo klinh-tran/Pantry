@@ -435,6 +435,53 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         c.settings.put(BackupReminder.DISMISSED_KEY, BackupReminder.dismissedValue(today(), changes))
     }
 
+    // ---------- Sauces: the one-time "Move them?" ----------
+
+    /** Items that look like sauces in other built-in categories, until Move or Not now (empty = no card). */
+    val sauceOffer: StateFlow<List<app.mypantry.fridge.domain.SauceCandidate>> = combine(
+        c.settings.observe(app.mypantry.fridge.domain.SauceOffer.KEY), c.stock.observeEntries(), c.categories.observeAll(),
+    ) { done, e, cats ->
+        if (done != null || cats.none { it.name.equals(app.mypantry.fridge.domain.CategoryNames.SAUCES, ignoreCase = true) }) emptyList()
+        else app.mypantry.fridge.domain.SauceOffer.candidates(e)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    init {
+        // Nothing to offer once Sauces exists: it's done, so later items (filed by hand) never bring the card up.
+        viewModelScope.launch(writer) {
+            combine(c.settings.observe(app.mypantry.fridge.domain.SauceOffer.KEY), c.stock.observeEntries(), c.categories.observeAll()) { d, e, cats -> Triple(d, e, cats) }
+                .collect { (done, e, cats) ->
+                    if (done == null && cats.any { it.name.equals(app.mypantry.fridge.domain.CategoryNames.SAUCES, ignoreCase = true) } &&
+                        app.mypantry.fridge.domain.SauceOffer.candidates(e).isEmpty()
+                    ) runCatching { c.settings.put(app.mypantry.fridge.domain.SauceOffer.KEY, "1") }
+                }
+        }
+    }
+
+    /** "Not now" (or the sheet closed without moving): the offer never comes back. */
+    fun dismissSauceOffer() = io { c.settings.put(app.mypantry.fridge.domain.SauceOffer.KEY, "1") }
+
+    /** Moves the ticked products to Sauces in one transaction; one Undo puts them all back. */
+    fun moveToSauces(productIds: Set<Long>) {
+        viewModelScope.launch {
+            val result = withContext(writer) {
+                runCatching {
+                    val sauces = c.categories.all().firstOrNull { it.name.equals(app.mypantry.fridge.domain.CategoryNames.SAUCES, ignoreCase = true) }
+                        ?: return@runCatching null
+                    val before = c.products.moveToCategory(productIds, sauces.id)
+                    c.settings.put(app.mypantry.fridge.domain.SauceOffer.KEY, "1")
+                    if (before.isNotEmpty()) noteChanges(before.size)
+                    sauces.id to before
+                }
+            }
+            val (saucesId, before) = result.getOrNull() ?: run {
+                if (result.isFailure) cheer("Couldn't move them. Try again.")
+                return@launch
+            }
+            if (before.isEmpty()) return@launch
+            offer(app.mypantry.fridge.domain.SauceOffer.moved(before.size), UndoAction.Categories(before, saucesId))
+        }
+    }
+
     // ---------- Undo ----------
 
     /** What an undo puts back. */
@@ -443,6 +490,8 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         class Places(val snapshot: PlacesSnapshot) : UndoAction
         /** "Delete": the line went to Recently deleted; undo restores it (to its old place in the room). */
         class Binned(val stockId: Long) : UndoAction
+        /** Moved to Sauces: back to their old categories (those still in Sauces). */
+        class Categories(val previous: Map<Long, Long>, val movedTo: Long) : UndoAction
         data object None : UndoAction // a message only
     }
 
@@ -517,7 +566,21 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
             is UndoAction.UseUp -> undoUseUp(id)
             is UndoAction.Places -> undoPlaces(id)
             is UndoAction.Binned -> undoBinned(id)
+            is UndoAction.Categories -> undoCategories(id)
             else -> Unit
+        }
+    }
+
+    /** "Moved N items to Sauces" undone, in one step. */
+    private fun undoCategories(id: Long) {
+        val p = pendingUndo?.takeIf { it.ui.id == id } ?: return
+        val a = p.action as? UndoAction.Categories ?: return
+        pendingUndo = null
+        p.timer?.cancel()
+        _undo.value = null
+        io {
+            runCatching { if (c.products.restoreCategories(a.previous, a.movedTo) > 0) noteChanges() }
+                .onFailure { cheer("Couldn't undo. Try again.") }
         }
     }
 

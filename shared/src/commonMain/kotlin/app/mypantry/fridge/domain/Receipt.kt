@@ -671,6 +671,7 @@ object ReceiptText {
         listOf("Walkers", "Pringles", "Doritos", "Kettle", "McVitie's", "Cadbury", "Haribo", "KitKat", "Galaxy", "Tyrrells").forEach { put(it, CategoryNames.SNACKS) }
         listOf("Coca-Cola", "Pepsi", "Tropicana", "Ribena", "Robinsons", "Vimto", "Lucozade", "Fanta").forEach { put(it, CategoryNames.DRINKS) }
         listOf("Birds Eye", "McCain", "Young's", "Aunt Bessie's").forEach { put(it, CategoryNames.FROZEN) }
+        listOf("Hellmann's", "Colman's", "Bisto").forEach { put(it, CategoryNames.SAUCES) }
     }
 
     /** Taste words that can follow a product type: "cup noodles chicken" → flavour "Chicken". */

@@ -38,6 +38,7 @@ private val counterWords = phrases("bread", "loaf", "bagel", "croissant", "banan
 private val cupboardWords = phrases("pasta", "spaghetti", "noodle", "rice", "cereal", "flour", "lentil", "oats")
 // Drinks that need the fridge.
 private val chilledDrinkWords = phrases("fresh", "smoothie", "chilled")
+private val chilledSauceWords = phrases("fresh", "chilled")
 
 private fun List<String>.hasAny(phrases: List<List<String>>): Boolean {
     val forms = map(FoodWords::forms)
@@ -59,7 +60,7 @@ private fun List<String>.endsWithAny(phrases: List<List<String>>): Boolean {
  * Bakery, Other or unknown: any other explicit category ("Chopped tomatoes" in Cupboard) decides
  * the zone itself; (d) the category (an unknown category or
  * "Other" uses the category the name suggests); (e) cupboard. Drinks go to the cupboard unless
- * the name says fresh, smoothie or chilled.
+ * the name says fresh, smoothie or chilled; sauces too unless it says fresh or chilled ("Fresh pesto").
  *
  * (a) and (b) also read [variant]; the rest only the name.
  *
@@ -81,6 +82,9 @@ fun suggestedHome(categoryName: String?, name: String, variant: String = ""): Zo
     if (category == CategoryNames.DRINKS) {
         return if (words.hasAny(chilledDrinkWords)) Zone.Fridge else Zone.Cupboard
     }
+    if (category == CategoryNames.SAUCES) {
+        return if (words.hasAny(chilledSauceWords)) Zone.Fridge else Zone.Cupboard
+    }
     return categoryHomes[category] ?: Zone.Cupboard
 }
 
@@ -97,6 +101,7 @@ private val categoryHomes: Map<String, Zone> = mapOf(
     CategoryNames.BAKERY to Zone.Counter,
     CategoryNames.CUPBOARD to Zone.Cupboard,
     CategoryNames.SNACKS to Zone.Cupboard,
+    CategoryNames.SAUCES to Zone.Cupboard,
     CategoryNames.DRINKS to Zone.Cupboard,
     CategoryNames.OTHER to Zone.Cupboard,
 )

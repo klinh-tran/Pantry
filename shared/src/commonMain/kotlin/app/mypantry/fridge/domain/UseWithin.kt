@@ -55,7 +55,7 @@ private val keeps = listOf("potato", "onion", "shallot", "garlic", "apple", "egg
 private fun Group.matches(tokens: List<String>) = phrases.any { FoodWords.contains(tokens, it) }
 
 /** Categories where nothing is suggested (frozen, or kept in the cupboard: tins, dry goods, snacks, drinks). */
-private val neverCategories = setOf(CategoryNames.FROZEN, CategoryNames.CUPBOARD, CategoryNames.SNACKS, CategoryNames.DRINKS)
+private val neverCategories = setOf(CategoryNames.FROZEN, CategoryNames.CUPBOARD, CategoryNames.SAUCES, CategoryNames.SNACKS, CategoryNames.DRINKS)
 
 /**
  * The suggestion for an item, or null: frozen items, prepared foods and the never-list get none. [category] is the

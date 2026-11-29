@@ -51,7 +51,7 @@ data class ImportSummary(
 private val json = Json { prettyPrint = true; encodeDefaults = true }
 
 /** Settings about this phone, not the pantry: never exported. */
-internal val DEVICE_ONLY_SETTINGS = setOf(app.mypantry.fridge.data.PhotoShrink.DONE_KEY, app.mypantry.fridge.data.TIDY_ALL_PHOTOS_KEY, app.mypantry.fridge.domain.ROOM_COACH_KEY) + app.mypantry.fridge.domain.BackupReminder.KEYS
+internal val DEVICE_ONLY_SETTINGS = setOf(app.mypantry.fridge.data.PhotoShrink.DONE_KEY, app.mypantry.fridge.data.TIDY_ALL_PHOTOS_KEY, app.mypantry.fridge.domain.ROOM_COACH_KEY, app.mypantry.fridge.domain.SauceOffer.KEY) + app.mypantry.fridge.domain.BackupReminder.KEYS
 
 /** Exports and imports the whole database. Every import is one transaction: all or nothing. */
 class BackupService(
@@ -216,6 +216,7 @@ class BackupService(
                     db.settingQueries.deleteAll()
                 }
                 applyRows(contents, mode, dryRun = false, written = written)
+                    .also { app.mypantry.fridge.data.repo.CategoryRepo(db).ensureBuiltIns() } // an older backup has no Sauces
             }
         } catch (e: CancellationException) {
             written.forEach { runCatching { platform.photos.delete(it) } }

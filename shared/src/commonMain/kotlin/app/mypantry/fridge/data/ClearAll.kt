@@ -20,7 +20,7 @@ fun clearAllResultText(photosLeft: Int): String = when (photosLeft) {
 
 /**
  * "Clear all data": every item (the bin too), product, saved receipt correction (alias), setting and
- * cached lookup goes in one transaction, the 10 categories are seeded again (a first-run pantry),
+ * cached lookup goes in one transaction, the 11 built-in categories are seeded again (a first-run pantry),
  * then every stored photo file and any receipt photo still waiting is deleted and the database file is compacted ([compact], VACUUM), so deleted rows don't
  * linger in it. Nothing else is touched: no network, and backups already saved stay where they are.
  */
