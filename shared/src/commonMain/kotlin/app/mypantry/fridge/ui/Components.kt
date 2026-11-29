@@ -78,7 +78,7 @@ fun ItemImage(imageUrl: String?, photoPath: String?, emoji: String, size: Dp = 5
 
 fun useByLabel(daysLeft: Int?): String? = when {
     daysLeft == null -> null
-    daysLeft < 0 -> "Past use-by"
+    daysLeft < 0 -> "Past its date" // the date is an estimate, so never "use-by"
     daysLeft == 0 -> "Use today"
     daysLeft == 1 -> "Tomorrow"
     else -> "$daysLeft days"

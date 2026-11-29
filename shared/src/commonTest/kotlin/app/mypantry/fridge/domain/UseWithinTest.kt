@@ -70,4 +70,31 @@ class UseWithinTest {
         assertTrue(texts.isNotEmpty())
         texts.forEach { t -> listOf("safe", "fine", "ok to eat", "good until").forEach { assertFalse(it in t.lowercase(), "$t says $it") } }
     }
+
+    /** As the add form does it: the category the name suggests, then the suggestion. */
+    private fun asTyped(name: String): Int? = useWithinDays(suggestCategory(name), name)
+
+    @Test fun preparedAndMixedFoodsGetNoProduceSuggestion() {
+        listOf(
+            "Beetroot hummus", "Carrot cake", "Houmous with roasted red pepper", "Tzatziki with cucumber", // the audit's examples
+            "Tomato salsa", "Guacamole", "Basil pesto", "Carrot and coriander soup", "Fresh broccoli and stilton soup",
+            "Spinach and ricotta cannelloni ready meal", "Mushroom risotto", "Vegetable curry", "Cheese and onion pasty",
+            "Strawberry cheesecake", "Blueberry muffins", "Chicken and mushroom pie", "Spinach and feta quiche",
+            "Prawn mayo sandwich", "Beetroot salad pot", "Carrot and orange juice", "Red pepper dip", "Coleslaw",
+            "Black pepper", "Dr Pepper", "Peppercorns",
+        ).forEach { name ->
+            assertNull(asTyped(name), name)
+            for (cat in listOf(veg, meat, CategoryNames.READY, CategoryNames.BAKERY, CategoryNames.OTHER)) assertNull(useWithinDays(cat, name), "$name ($cat)")
+        }
+    }
+
+    @Test fun cookedAndLeftoversStillGet2DaysAndPlainProduceIsUnchanged() {
+        assertEquals(UseWithin(2, checkLabel = true), useWithin(CategoryNames.READY, "Leftover vegetable curry"))
+        assertEquals(UseWithin(2, checkLabel = true), useWithin(CategoryNames.OTHER, "Cooked beetroot"))
+        assertEquals(UseWithin(2, checkLabel = true), useWithin(CategoryNames.OTHER, "Takeaway pizza"))
+        assertEquals(14, asTyped("Carrots"))
+        assertEquals(7, asTyped("Red peppers"))
+        assertEquals(4, asTyped("Bag of spinach"))
+        assertEquals(2, asTyped("Chicken thighs"))
+    }
 }

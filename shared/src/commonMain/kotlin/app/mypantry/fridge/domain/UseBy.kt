@@ -59,6 +59,17 @@ data class UseByEdit(val days: Long?, val date: LocalDate?) {
     }
 }
 
+/**
+ * The edit sheet's date line. The app records a use-by as days after the item was added (typed with
+ * the stepper, or the "Usually best within" suggestion), never a printed date, so it always reads as
+ * an estimate and never as "Use by <date>", the UK food-safety term. Before and after saving alike.
+ * A date kept as a date (only from an older backup, earlier than the day it was added) is shown plainly.
+ */
+fun UseByEdit.dateLine(addedOn: LocalDate): String {
+    val d = effective(addedOn) ?: return "No use-by date"
+    return if (date != null) "Dated ${d.shortLabel()} (before it was added)" else "Estimated, around ${d.shortLabel()}"
+}
+
 /** "Wed 2 Dec" (UK style). */
 fun LocalDate.shortLabel(): String {
     fun cap(s: String) = s.take(3).lowercase().replaceFirstChar { it.uppercase() }
