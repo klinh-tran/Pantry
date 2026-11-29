@@ -3,9 +3,17 @@ package app.mypantry.fridge.domain
 /**
  * One item line read off a receipt or self-checkout screen. [raw] is the line as printed, without
  * price or quantity (shown as "Read as" and used for ReceiptAlias). [ocrFixed]: the quantity had
- * to be guessed from OCR look-alikes ("Z x" → 2).
+ * to be guessed from OCR look-alikes ("Z x" → 2). [check]: the quantity or weight didn't add up, so
+ * the line says "Check this". [noName]: a priced line with no readable English name (left empty
+ * for the user to type; [raw] keeps what was printed).
  */
-data class ReceiptItem(val raw: String, val qty: Double = 1.0, val ocrFixed: Boolean = false)
+data class ReceiptItem(
+    val raw: String,
+    val qty: Double = 1.0,
+    val ocrFixed: Boolean = false,
+    val check: Boolean = false,
+    val noName: Boolean = false,
+)
 
 /** Suggested fields for a receipt line, from the abbreviation list, PhotoText and the category keywords. */
 data class ReceiptGuess(
@@ -17,59 +25,64 @@ data class ReceiptGuess(
     val uncertain: Boolean = false,
 )
 
-/** Turns receipt text (paper or self-checkout screen, any OCR mess) into item lines. All local. */
+/**
+ * Turns receipt text (paper or self-checkout screen, any OCR mess) into item lines. All local.
+ *
+ * Only the item section is read: from the first priced line to the first total or payment line
+ * (TOTAL, SUBTOTAL, BALANCE DUE, CARD, CASH…, whole words at the start of a line with nothing but
+ * payment words after them). Header, payment, VAT, points and footer text never become items, nor
+ * do discounts. A priced line in the section that can't be understood stays, marked "Check this".
+ */
 object ReceiptText {
 
     // ---------- Reading one photo ----------
 
     /** Every item line in one photo, in order, duplicates not yet merged. */
     fun read(text: String): List<ReceiptItem> {
+        val lines = text.lines().map(::normalise).filter { it.isNotEmpty() }
+        val shop = ReceiptShops.detect(lines.takeWhile { !hasPrice(it) }.take(12))
+        val rules = Rules(shop)
+
+        // The item section: first priced line → first stop line after it.
+        val firstPriced = lines.indexOfFirst { hasPrice(it) && !rules.stop(it) && !rules.skip(it) }
+        val firstStop = lines.indexOfFirst { rules.stop(it) }
+        val section: List<String> = when {
+            firstPriced < 0 -> lines.subList(0, if (firstStop < 0) lines.size else firstStop) // no prices at all
+            // Names first, prices after the total (ML Kit read the price column as a separate block).
+            firstStop in 0 until firstPriced && lines.subList(0, firstStop).count { !hasPrice(it) && looksLikeItem(it) } >= 2 ->
+                lines.subList(0, firstStop)
+            else -> {
+                val end = lines.withIndex().firstOrNull { (i, l) -> i > firstPriced && rules.stop(l) }?.index ?: lines.size
+                // Unpriced lines above the first priced line are header text, except the first item's
+                // name: when that priced line is only its weight or quantity ("0.456 kg @ £2.00/kg"), or
+                // the second half of a split name ("OAT MILK BARISTA" / "1L £1.40").
+                val above = lines.getOrNull(firstPriced - 1)
+                val first = lineCand(lines[firstPriced], rules)
+                val nameAbove = above != null && !hasPrice(above) && !rules.skip(above) && first != null &&
+                    (first.subLine || looksLikeItem(cleanName(above, false)) && first.joinsAbove())
+                val start = if (nameAbove) firstPriced - 1 else firstPriced
+                lines.subList(start, end)
+            }
+        }
+
         val cands = mutableListOf<Cand>()
-        for (rawLine in text.lines()) {
-            val line = rawLine.replace('\t', ' ').replace(Regex("\\s+"), " ").trim()
-            if (line.isEmpty() || isIgnored(line)) continue
-
-            // Prices (and the VAT letter after them) out; a negative price is a discount line.
-            val tokens = line.split(' ').toMutableList()
-            var priced = false
-            var negative = false
-            var i = 0
-            while (i < tokens.size) {
-                val t = tokens[i]
-                if (isPrice(t)) {
-                    priced = true
-                    if (t.startsWith("-") || (i > 0 && tokens[i - 1] == "-")) negative = true
-                    tokens.removeAt(i)
-                    if (i < tokens.size && tokens[i].length == 1 && (tokens[i][0] in 'A'..'F' || tokens[i] == "*")) tokens.removeAt(i)
-                    continue
-                }
-                if (t == "£" || t == "-" || t == "*") { tokens.removeAt(i); continue }
-                i++
+        for (line in section) {
+            if (rules.stop(line) || rules.hardSkip(line)) continue
+            // A priced line that only trips a generic filter ("VITAMIN B12 2PK" looks like a postcode,
+            // "BREAD BASKET ROLLS" has "basket") stays, marked "Check this"; unpriced ones go.
+            val soft = rules.softSkip(line)
+            val c = (lineCand(line, rules) ?: continue).let { if (soft) it.copy(flag = true) else it }
+            if (soft && !c.priced) continue
+            val prev = cands.lastOrNull()
+            when {
+                // A sub-line under an item: a quantity ("2 @ £1.00 £2.00", "1 x £0.56") or a weight
+                // ("0.456 kg @ £2.00/kg"). It belongs to the line above.
+                c.subLine && prev != null -> cands[cands.lastIndex] = prev.absorb(c)
+                c.subLine && !c.priced -> Unit // a quantity with nothing above it and no price
+                // A priced weight or quantity with nothing above it: kept for the user to name.
+                c.subLine -> cands += c.copy(subLine = false, noName = true, printed = line.take(FieldLimits.TEXT))
+                else -> cands += c
             }
-            if (negative) continue
-            var s = tokens.joinToString(" ").trim()
-
-            // A line that is only a quantity ("2 @", "x3", "Qty 2") belongs to the line above.
-            qtyOnly.matchEntire(s)?.let { m ->
-                val (n, fixed) = qtyOf(m.groupValues.drop(1).first { it.isNotEmpty() }) ?: return@let
-                val prev = cands.lastOrNull() ?: return@let
-                cands[cands.lastIndex] = prev.copy(qty = n, priced = prev.priced || priced, qtyFixed = fixed)
-                s = ""
-            }
-            if (s.isEmpty()) continue
-
-            var qty: Double? = null
-            var fixed = false
-            for (re in qtyPatterns) {
-                val m = re.find(s) ?: continue
-                val q = qtyOf(m.groupValues.drop(1).firstOrNull { it.isNotEmpty() } ?: continue) ?: continue
-                qty = q.first; fixed = q.second
-                s = s.removeRange(m.range).trim()
-                break
-            }
-            s = s.trim(' ', '.', ',', ':', '-', '*', '#')
-            if (!looksLikeItem(s)) continue
-            cands += Cand(s, qty, priced, fixed)
         }
 
         // Mostly priced lines: an unpriced line is either the first half of a split name (joined
@@ -81,23 +94,25 @@ object ReceiptText {
             val c = cands[k]
             val next = cands.getOrNull(k + 1)
             if (pricedMode && !c.priced) {
-                if (next != null && next.priced && next.name.split(' ').count { w -> w.any(Char::isLetter) } <= 2) {
-                    out += next.copy(name = c.name + " " + next.name, qty = next.qty ?: c.qty, qtyFixed = next.qtyFixed || c.qtyFixed)
+                if (next != null && next.joinsAbove()) {
+                    out += next.copy(name = c.name + " " + next.name, noName = false, qty = next.qty ?: c.qty, qtyFixed = next.qtyFixed || c.qtyFixed)
                     k += 2
                     continue
                 }
                 k++
                 continue
             }
+            if (!pricedMode && c.noName) { k++; continue } // a list without prices: noise stays out
             out += c
             k++
         }
-        return out.map { ReceiptItem(it.name, it.qty ?: 1.0, it.qtyFixed) }
+        return out.map { it.finish() }
     }
 
     /**
      * Several photos of one long receipt, top to bottom. Lines repeated where photos overlap are
-     * dropped once, then identical lines are added together ("INDOMIE ×3 lines" → 3).
+     * dropped once, then identical lines are added together ("INDOMIE ×3 lines" → 3; a checkout
+     * screen's one row per unit → one line with the count).
      */
     fun merge(pages: List<List<ReceiptItem>>): List<ReceiptItem> {
         val all = mutableListOf<ReceiptItem>()
@@ -112,7 +127,7 @@ object ReceiptText {
         val byKey = LinkedHashMap<String, ReceiptItem>()
         for (item in all) {
             val k = key(item.raw)
-            byKey[k] = byKey[k]?.let { it.copy(qty = it.qty + item.qty, ocrFixed = it.ocrFixed || item.ocrFixed) } ?: item
+            byKey[k] = byKey[k]?.let { it.copy(qty = it.qty + item.qty, ocrFixed = it.ocrFixed || item.ocrFixed, check = it.check || item.check) } ?: item
         }
         return byKey.values.toList()
     }
@@ -120,10 +135,206 @@ object ReceiptText {
     /** ReceiptAlias key: case, spacing and OCR look-alikes (l/1/I, 0/O…) don't matter. */
     fun key(raw: String): String = fold(raw.lowercase().replace(Regex("\\s+"), " ").trim()).take(FieldLimits.TEXT)
 
-    private data class Cand(val name: String, val qty: Double?, val priced: Boolean, val qtyFixed: Boolean)
+    // ---------- One line ----------
 
-    private val priceToken = Regex("""^-?[£€$]?-?[0-9OoIl]{1,4}[.,][0-9OoIl]{2}$""")
-    private fun isPrice(t: String) = priceToken.matches(t) && t.any(Char::isDigit) || (t.startsWith("£") && t.length > 1 && t.drop(1).any(Char::isDigit))
+    private data class Weigh(val kg: Double, val perKg: Double)
+
+    private data class Cand(
+        val name: String,
+        val qty: Double?,
+        val priced: Boolean,
+        val qtyFixed: Boolean,
+        /** Price of one, from "x £1.29" / "@ £1.00" when the line also has its total. */
+        val unit: Double? = null,
+        /** The line's amount (the last price on it). */
+        val total: Double? = null,
+        val weigh: Weigh? = null,
+        /** Only a quantity or a weight: belongs to the line above. */
+        val subLine: Boolean = false,
+        val noName: Boolean = false,
+        /** What "Read as" shows for a line without a readable name. */
+        val printed: String = name,
+        /** Kept although it looked like header or footer text: "Check this". */
+        val flag: Boolean = false,
+    ) {
+        /** A priced line that can be the second half of a split name: at most two words, or a leftover like "1L". */
+        fun joinsAbove() = priced && !subLine && name.isNotEmpty() && name.split(' ').count { w -> w.any(Char::isLetter) } <= 2
+
+        /** A quantity or weight sub-line joins this item. */
+        fun absorb(s: Cand) = copy(
+            qty = s.qty ?: qty, qtyFixed = qtyFixed || s.qtyFixed, priced = priced || s.priced,
+            unit = s.unit ?: unit, total = total ?: s.total, weigh = s.weigh ?: weigh, flag = flag || s.flag,
+        )
+
+        /** Quantity from the prices when they divide exactly; otherwise 1 and "Check this". */
+        fun finish(): ReceiptItem {
+            var q = qty
+            var check = false
+            when {
+                weigh != null -> {
+                    // A weighed item is one item; its weight stays in what was printed.
+                    if (total != null && kotlin.math.abs(round2(weigh.kg * weigh.perKg) - total) > 0.011) check = true
+                    if (q == null || q != 1.0) q = 1.0
+                }
+                unit != null && total != null && unit > 0 -> {
+                    val n = total / unit
+                    val whole = kotlin.math.round(n)
+                    if (kotlin.math.abs(n - whole) < 0.005 && whole in 1.0..99.0) {
+                        if (q != null && q != whole) check = true
+                        q = whole
+                    } else {
+                        q = 1.0; check = true
+                    }
+                }
+            }
+            return ReceiptItem(if (noName) printed else name, q ?: 1.0, qtyFixed, check || noName || flag, noName)
+        }
+    }
+
+    private fun round2(d: Double) = kotlin.math.round(d * 100) / 100
+
+    /** A line's item text, prices, quantity and weight; null when it's nothing (no letters, no price). */
+    private fun lineCand(line: String, rules: Rules): Cand? {
+        val (latin, foreign) = latinOnly(line)
+        var s = latin
+        // Spaces around a glued "x£1.29" / "@1.00", but not inside a size ("4x415g").
+        s = s.replace(Regex("""(?<=[\d\p{L}])([x×@])(?=£?\d{1,4}[.,]\d{2}(?!\d))"""), " $1 ").replace(Regex("""([x×@])£"""), "$1 £")
+
+        // Weighed: "0.456 kg @ £2.00/kg", "0.82kg x 3.50 GBP/kg", "0.82 kg at £3.50 per kg".
+        var weigh: Weigh? = null
+        weighRe.find(s)?.let { m ->
+            val kg = number(m.groupValues[1]); val per = number(m.groupValues[2])
+            if (kg != null && per != null && kg > 0) { weigh = Weigh(kg, per); s = s.removeRange(m.range).trim() }
+        }
+
+        // Prices out (and the tax letter after them); a negative price is a discount.
+        val tokens = s.split(' ').filter { it.isNotEmpty() }.toMutableList()
+        val priceAt = tokens.indices.filter { isPrice(tokens[it]) }
+        if (priceAt.any { tokens[it].startsWith("-") || tokens[it].endsWith("-") || (it > 0 && tokens[it - 1] == "-") }) return null
+        var unit: Double? = null
+        var total: Double? = null
+        var explicit: Int? = null
+        val drop = mutableSetOf<Int>()
+        if (priceAt.isNotEmpty()) {
+            total = number(tokens[priceAt.last()])
+            drop += priceAt
+            // Two prices and an "x" or "@" before the first: price of one, then the line total.
+            if (priceAt.size >= 2) {
+                val u = priceAt.firstOrNull { it > 0 && tokens[it - 1] in qtyMarks }
+                if (u != null) {
+                    unit = number(tokens[u]); drop += u - 1
+                    val before = u - 2
+                    if (before >= 0 && tokens[before].length <= 2 && tokens[before].all(Char::isDigit)) {
+                        explicit = tokens[before].toInt(); drop += before // "2 x £0.99"
+                    } else if (before >= 0) {
+                        // "Weight2 x £0.99": the quantity glued to the name or the item code.
+                        Regex("""^(.*\p{L})(\d{1,2})$""").matchEntire(tokens[before])?.let { g ->
+                            explicit = g.groupValues[2].toInt(); tokens[before] = g.groupValues[1]
+                        }
+                    }
+                }
+            }
+            priceAt.forEach { p -> tokens.getOrNull(p + 1)?.let { t -> if (taxFlag.matches(t)) drop += p + 1 } }
+        }
+        val priced = priceAt.isNotEmpty() || weigh != null
+        var rest = tokens.filterIndexed { i, t -> i !in drop && t != "£" && t != "-" && t != "*" }.joinToString(" ").trim()
+
+        // Only a quantity ("2 @", "x3", "Qty 2", "1 x"): a sub-line for the line above.
+        if (!foreign && unit != null && rest.none(Char::isLetter)) {
+            return Cand("", explicit?.toDouble(), priced, false, unit, total, weigh, subLine = true) // "2 @ £1.00 £2.00"
+        }
+        if (!foreign) qtyOnly.matchEntire(rest)?.let { m ->
+            val (n, fixed) = qtyOf(m.groupValues.drop(1).first { it.isNotEmpty() }) ?: return@let
+            return Cand("", n, priced, fixed, unit, total.takeIf { unit != null }, weigh, subLine = true)
+        }
+        if (!foreign && weigh != null && !looksLikeItem(cleanName(rest, foreign))) {
+            return Cand("", null, true, false, null, total, weigh, subLine = true)
+        }
+
+        var qty: Double? = explicit?.toDouble()
+        var fixed = false
+        if (qty == null) {
+            for (re in qtyPatterns) {
+                val m = re.find(rest) ?: continue
+                val q = qtyOf(m.groupValues.drop(1).firstOrNull { it.isNotEmpty() } ?: continue) ?: continue
+                qty = q.first; fixed = q.second
+                rest = rest.removeRange(m.range).trim()
+                break
+            }
+        }
+        val name = cleanName(rest, foreign)
+        if (looksLikeItem(name)) return Cand(name, qty, priced, fixed, unit, total, weigh)
+        if (!priced) return null
+        // Priced, but no readable name: kept for the user to name, with its price and quantity.
+        // "Read as" shows the whole line, prices too, so it can be matched against the paper.
+        val printed = line
+        // Its leftover text ("1L") may still be the end of a name split over two lines.
+        return Cand(name, qty, true, fixed, unit, total, weigh, noName = true, printed = printed.take(FieldLimits.TEXT))
+    }
+
+    /** Item codes, a dangling "x"/"@", punctuation and (next to Chinese or Korean text) recognition noise out of a name. */
+    private fun cleanName(s: String, foreign: Boolean): String {
+        var words = s.split(' ').filter { it.isNotEmpty() }
+        if (foreign) words = words.filter { w -> !isNoise(w) }
+        else words = words.filter { w -> w == "&" || w.any { it.isLetterOrDigit() } }
+            // OCR noise like "#E", "~|", "Ai!": tokens with as many odd symbols as letters go; odd symbols out of the rest.
+            .filter { w -> w == "&" || w.count { it in oddSymbols } < w.count { it.isLetterOrDigit() } }
+            .map { w -> w.filter { it !in oddSymbols } }.filter { it.isNotEmpty() }
+        var t = words.joinToString(" ")
+        repeat(3) {
+            t = t.replace(Regex("""\s+[x×@*]$"""), "") // "Snack Peppers 007135 x"
+                .replace(Regex("""\s+\d{3,}$"""), "") // trailing item code
+                .replace(Regex("""^\d{5,}\s+"""), "") // leading item code (Aldi style)
+                .trim()
+        }
+        return t.trim(' ', '.', ',', ':', '-', '*', '#')
+    }
+
+    /** Never part of a product name ("&", "'", "-", ".", "%", "/" are). */
+    private const val oddSymbols = """!#~|^`{}[]<>\_=+?;"®™©"""
+
+    /** A token that is OCR noise left by non-Latin text: symbols, or 1–2 letters that aren't a known word. */
+    private fun isNoise(w: String): Boolean {
+        if (w.none { it.isLetterOrDigit() }) return true
+        if (w.any { !it.isLetterOrDigit() && it !in "&'-." }) return true
+        if (w.all(Char::isDigit)) return false
+        if (sizeRe.matches(w.lowercase())) return false
+        val lw = w.lowercase()
+        return w.count(Char::isLetter) <= 2 && lw !in abbreviations && lw !in vocabulary && lw !in setOf("&", "x")
+    }
+
+    /** Latin text only: Chinese, Korean, Japanese and other scripts out; fullwidth letters and digits made plain. */
+    private fun latinOnly(line: String): Pair<String, Boolean> {
+        var foreign = false
+        val sb = StringBuilder()
+        for (ch in line) {
+            val c = ch.code
+            when {
+                c in 0xFF01..0xFF5E -> sb.append((c - 0xFEE0).toChar()) // fullwidth "£１.２０" → "£1.20"
+                c in 0x3000..0x303F || c in 0xFF5F..0xFFEF -> { foreign = true; sb.append(' ') } // CJK punctuation
+                ch.isLetter() && c > 0x024F && c !in 0x1E00..0x1EFF -> { foreign = true; sb.append(' ') } // not Latin (Vietnamese kept)
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString().replace(Regex("\\s+"), " ").trim() to foreign
+    }
+
+    private fun normalise(raw: String) = raw.replace('\t', ' ').replace(Regex("\\s+"), " ").trim()
+
+    private fun hasPrice(line: String) = latinOnly(line).first.split(' ').any(::isPrice) || weighRe.containsMatchIn(line)
+
+    private val qtyMarks = setOf("x", "X", "×", "@", "*")
+    private val taxFlag = Regex("""^(?:[A-Z]|\*|[A-Z]\*|\([A-Z]\))$""")
+    private val weighRe = Regex(
+        """(\d{1,3}[.,]\d{1,3})\s?kgs?\s?(?:@|x|×|at)\s?£?(\d{1,4}[.,]\d{2})\s?(?:/\s?kg|per\s?kg|(?:gbp|eur)\s?/\s?kg)?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun number(t: String): Double? =
+        t.trim('£', '€', '$', '-').map { c -> when (c) { 'O', 'o' -> '0'; 'I', 'l' -> '1'; ',' -> '.'; else -> c } }.joinToString("").toDoubleOrNull()
+
+    private val priceToken = Regex("""^-?[£€$]?-?[0-9OoIl]{1,4}[.,][0-9OoIl]{2}-?$""")
+    private fun isPrice(t: String) = priceToken.matches(t) && t.any(Char::isDigit) || (t.startsWith("£") && t.length > 1 && t.drop(1).any(Char::isDigit) && t.drop(1).none(Char::isLetter))
 
     private const val Q = """([0-9OoIlZzSsB|]{1,2})"""
     private val qtyOnly = Regex("""^(?:$Q\s?[@xX×*]|[xX×]\s?$Q|[Qq][Tt][Yy]:?\s?$Q)(?:\s?@.*)?$""")
@@ -145,19 +356,43 @@ object ReceiptText {
         return n.toDouble() to (mended != t)
     }
 
+    // ---------- Which lines are items ----------
+
     private val date = Regex("""\b\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}\b""")
     private val time = Regex("""\b\d{1,2}:\d{2}\b""")
     private val postcode = Regex("""\b[A-Za-z]{1,2}\d[A-Za-z\d]?\s\d[A-Za-z]{2}\b""")
     private val address = Regex("""^\d+[a-z]?\s+.*\b(street|road|lane|avenue|way|drive|place|parade|square|retail park|high st)\b""", RegexOption.IGNORE_CASE)
+    /** "001234 x": an item code before the quantity sign (only from the start of a digit run, so a long run can't backtrack). */
+    private val codeThenX = Regex("""(?<!\d)\d{3,}\s?[x×@]""")
+    private val multiBuy = Regex("""\b\d+\s?for\s?£?\d""", RegexOption.IGNORE_CASE)
 
-    /** Whole words or phrases that mark totals, payment, loyalty, store and screen-button lines. */
-    /** Totals: only when the line starts with one, so "FAGE TOTAL 0%" (a yoghurt) stays. */
-    private val totalWords = setOf("total", "subtotal", "balance", "due")
+    /**
+     * Lines that end the item section: these words at the start of a line (whole words, so
+     * "Cashew nuts", "Cardamom pods" and "Changeable…" are items), followed by nothing but amounts
+     * and payment words (so "Cash & carry rice" is an item too).
+     */
+    private val stopStarts: List<List<String>> = listOf(
+        "total", "subtotal", "sub total", "balance", "balance due", "amount due", "amount to pay", "to pay", "total to pay",
+        "card", "cash", "visa", "mastercard", "maestro", "amex", "contactless", "change", "debit", "credit", "payment",
+        "tendered", "paid", "cashback", "apple pay", "google pay",
+    ).map { it.split(' ') }
+    private val paymentWords = setOf(
+        "due", "debit", "credit", "card", "cards", "contactless", "payment", "paid", "tendered", "amount", "gbp", "eur", "sale",
+        "sterling", "visa", "mastercard", "maestro", "amex", "change", "cash", "to", "pay", "total", "items", "item", "balance",
+        "savings", "saving", "sub", "subtotal", "of", "in", "by", "the", "chip", "pin", "for", "purchase", "given", "back",
+        "cashback", "approved", "auth", "code", "no", "number", "acc", "account", "ending", "x", "apple", "google", "you", "your",
+    )
 
+    /** Generic discount words; each shop adds its own ([ShopQuirks.discountPhrases]). */
+    private val discountWords = listOf(
+        "saving", "savings", "offer", "offers", "multibuy", "promo", "promotion", "discount", "price cut", "reduced to clear",
+        "price match", "coupon", "voucher", "you saved", "clubcard", "nectar", "member price", "member deal", "rollback",
+    )
+
+    /** Whole words or phrases that mark loyalty, store, VAT and screen-button lines. */
     private val ignoreWords = setOf(
-        "change", "cash", "card", "cards", "visa", "mastercard", "maestro", "amex",
-        "contactless", "debit", "credit", "clubcard", "nectar", "points", "point", "saving", "savings", "saved", "save",
-        "discount", "coupon", "voucher", "promotion", "multibuy", "offer", "deal", "vat", "tax", "receipt", "thank", "thanks",
+        "clubcard", "nectar", "points", "point", "saving", "savings", "saved", "save",
+        "discount", "coupon", "voucher", "promotion", "multibuy", "offer", "vat", "tax", "receipt", "thank", "thanks",
         "welcome", "tel", "telephone", "phone", "www", "http", "https", "auth", "aid", "pan", "merchant", "terminal",
         "transaction", "cashier", "served", "till", "refund", "void", "cancelled", "basket", "pay", "paid", "finish", "help",
         "assistance", "signature", "pin", "verified", "approved", "customer", "retain", "opening", "hours", "manager",
@@ -165,25 +400,52 @@ object ReceiptText {
     )
     private val ignorePhrases = listOf(
         "sub total", "item count", "items in", "carrier bag", "bag for life", "your items", "scan your", "next item",
-        "vat no", "reg no", "price per", "you saved", "co uk", "st:", "op:", "tid:", "mid:",
+        "vat no", "reg no", "price per", "you saved", "co uk", "st:", "op:", "tid:", "mid:", "trns no", "trans no",
     )
 
-    private fun isIgnored(line: String): Boolean {
-        val lower = line.lowercase()
-        if (ignorePhrases.any { it in lower }) return true
-        if (date.containsMatchIn(line) || time.containsMatchIn(line) || postcode.containsMatchIn(line) || address.containsMatchIn(line)) return true
-        val digits = line.replace(Regex("""-?[£€$]?\d{1,4}[.,]\d{2}"""), "").count(Char::isDigit) // prices don't count
-        if (digits >= 7 && digits > line.count(Char::isLetter)) return true // phone, barcode, card number
-        val words = lower.split(Regex("[^\\p{L}0-9&']+")).filter { it.isNotEmpty() }
-        if (words.firstOrNull() in totalWords) return true
-        return words.any { it in ignoreWords }
+    /** The rules for one receipt: generic, plus the detected shop's quirks (or every shop's when none is named). */
+    private class Rules(shop: ShopQuirks?) {
+        private val shops = if (shop != null) listOf(shop) else ReceiptShops.all
+        private val discounts = (discountWords + shops.flatMap { it.discountPhrases }).map(ReceiptShops::words).distinct()
+        private val ignores = shops.flatMap { it.ignorePhrases }.map(ReceiptShops::words).distinct()
+        private val stops = stopStarts + shops.flatMap { it.stopWords }.map { it.split(' ') }
+
+        /** A total or payment line. */
+        fun stop(line: String): Boolean {
+            val words = ReceiptShops.words(latinOnly(line).first).split(' ').filter { it.isNotEmpty() } // "合计 TOTAL"
+            val start = stops.filter { sw -> words.size >= sw.size && words.subList(0, sw.size) == sw }.maxByOrNull { it.size } ?: return false
+            return words.drop(start.size).none { w -> w.any(Char::isLetter) && w !in paymentWords }
+        }
+
+        /** Never an item: header or footer text, discounts, loyalty, VAT, dates, addresses, phone numbers. */
+        fun skip(line: String): Boolean = hardSkip(line) || softSkip(line)
+
+        /** Never an item, even with a price: discounts, multibuys, loyalty and the shop's own extras. */
+        fun hardSkip(line: String): Boolean {
+            val lower = line.lowercase()
+            val w = " " + ReceiptShops.words(line) + " "
+            if (multiBuy.containsMatchIn(line)) return true
+            if (discounts.any { " $it " in w } || ignores.any { " $it " in w }) return true
+            return ignorePhrases.any { it in lower }
+        }
+
+        /** Usually header or footer text (dates, addresses, numbers, store words); an item when it has a price in the item section. */
+        fun softSkip(line: String): Boolean {
+            val lower = line.lowercase()
+            if (date.containsMatchIn(line) || time.containsMatchIn(line) || postcode.containsMatchIn(line) || address.containsMatchIn(line)) return true
+            val digits = line.replace(Regex("""-?[£€$]?\d{1,4}[.,]\d{2}"""), "").count(Char::isDigit) // prices don't count
+            if (digits >= 7 && digits > line.count(Char::isLetter) && !weighRe.containsMatchIn(line) && !codeThenX.containsMatchIn(line)) return true // phone, barcode, card number
+            val words = lower.split(Regex("[^\\p{L}0-9&']+")).filter { it.isNotEmpty() }
+            return words.any { it in ignoreWords }
+        }
     }
 
     /** Words that only name the shop or the screen, never an item. */
     private val storeWords = setOf(
         "tesco", "sainsburys", "sainsbury", "asda", "morrisons", "aldi", "lidl", "waitrose", "coop", "co", "op", "iceland",
         "m", "s", "&", "marks", "spencer", "express", "extra", "metro", "superstore", "local", "supermarket", "supermarkets",
-        "store", "stores", "plc", "ltd", "limited", "uk", "gb", "your", "items", "self", "service", "checkout", "partnership",
+        "store", "stores", "plc", "ltd", "limited", "uk", "gb", "your", "items", "item", "self", "service", "checkout", "partnership",
+        "amount", "sales", "price", "qty", "description", "gbp", "eur",
     )
     private val unitWords = setOf("kg", "g", "lb", "ml", "l", "each", "ea", "per", "kgs")
 
@@ -223,13 +485,10 @@ object ReceiptText {
         "veg" to "vegetables", "vgtbls" to "vegetables", "hlf" to "half", "swt" to "sweet", "potato" to "potatoes",
     )
 
-    /** First word(s) that are the shop's own brand. */
-    private val storeBrands: List<Pair<List<String>, String>> = listOf(
-        listOf("ts") to "Tesco", listOf("tesco") to "Tesco", listOf("js") to "Sainsbury's", listOf("sainsburys") to "Sainsbury's",
-        listOf("sains") to "Sainsbury's", listOf("asda") to "Asda", listOf("morr") to "Morrisons", listOf("morrisons") to "Morrisons",
-        listOf("coop") to "Co-op", listOf("co", "op") to "Co-op", listOf("waitrose") to "Waitrose", listOf("wr") to "Waitrose",
-        listOf("m", "&", "s") to "M&S", listOf("ms") to "M&S",
-    )
+    /** First word(s) that are the shop's own brand, from the shops table ([ShopQuirks.ownBrands]). */
+    private val storeBrands: List<Pair<List<String>, String>> by lazy {
+        ReceiptShops.all.flatMap { shop -> shop.ownBrands.map { plainWords(it) to shop.name } }.sortedByDescending { it.first.size }
+    }
 
     /** Category when a brand's product name has no food word ("Indomie mi goreng", "Lurpak spreadable"). */
     private val brandCategory: Map<String, String> = buildMap {
@@ -292,10 +551,12 @@ object ReceiptText {
 
     /** A line past [MAX_GUESSED_LINES]: its own text as the name, no category, flagged. */
     fun unguessed(item: ReceiptItem): ReceiptGuess =
-        ReceiptGuess(name = item.raw.lowercase().capFirst().take(FieldLimits.TEXT).trim(), uncertain = true)
+        ReceiptGuess(name = if (item.noName) "" else item.raw.lowercase().capFirst().take(FieldLimits.TEXT).trim(), uncertain = true)
 
     /** Name, brand, flavour/size and category for one line, plus whether it needs checking. */
     fun guess(item: ReceiptItem): ReceiptGuess {
+        // No readable English name: left empty for the user to type ("Read as" shows the line).
+        if (item.noName) return ReceiptGuess(name = "", uncertain = true)
         // Like plainWords, but "2.27L" keeps its decimal point for the pack size.
         var words = item.raw.lowercase().replace("'", "").replace("&", " & ").split(Regex("[^\\p{L}0-9&.]+"))
             .map { it.trim('.') }.filter { it.isNotEmpty() }.toMutableList()
@@ -314,15 +575,11 @@ object ReceiptText {
             (abbreviations[m] ?: m).split(' ')
         }.toMutableList()
 
-        // Pack size out of the name.
+        // Pack sizes ("500g", "4x415g", "6pk") out of the name. They stay out of Flavour / type too:
+        // "Read as" keeps them, and the photo suggestion reads them from there.
         var text = words.joinToString(" ")
         val allWords = text
-        val size = sizeRe.find(text)?.let { m ->
-            text = text.removeRange(m.range)
-            val (count, amount, unitRaw) = m.destructured
-            val unit = when (unitRaw) { "ltr" -> "l"; "pints", "pint" -> "pt"; "pk" -> "pack"; else -> unitRaw }
-            (if (count.isNotEmpty()) "$count x " else "") + "$amount $unit"
-        } ?: ""
+        text = sizeRe.replace(text, " ")
         words = text.split(' ').filter { w -> w.isNotEmpty() && w.any(Char::isLetter) && w !in setOf("loose", "each", "ea", "per", "&") && w.length > 1 }
             .toMutableList()
 
@@ -346,7 +603,7 @@ object ReceiptText {
         }
 
         val name = words.joinToString(" ").capFirst().take(FieldLimits.TEXT)
-        val variant = listOf(flavour, size).filter { it.isNotEmpty() }.joinToString(" · ").take(FieldLimits.TEXT)
+        val variant = flavour.take(FieldLimits.TEXT)
         val category = suggestCategory(name).takeIf { name.isNotEmpty() }
             ?: suggestCategory("$name $flavour").takeIf { flavour.isNotEmpty() && name.isNotEmpty() }
             ?: suggestCategory(allWords) // words that went into the brand ("Tesco Finest Steak" → "Finest")
@@ -357,7 +614,7 @@ object ReceiptText {
             brand = brand,
             variant = variant,
             categoryName = category,
-            uncertain = guessed || unknownShorthand || category == null || name.count(Char::isLetter) < 4,
+            uncertain = item.check || guessed || unknownShorthand || category == null || name.count(Char::isLetter) < 4,
         )
     }
 }
