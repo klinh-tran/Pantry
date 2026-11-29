@@ -224,17 +224,17 @@ object LineIcons {
     }
 }
 
-private fun icon(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
+internal fun icon(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply(block).build()
 
 /** One stroked path: no fill, the shared weight, round ends. */
-private fun ImageVector.Builder.line(block: PathBuilder.() -> Unit) = path(
+internal fun ImageVector.Builder.line(block: PathBuilder.() -> Unit) = path(
     fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = LineIcons.STROKE,
     strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round, pathBuilder = block,
 )
 
 /** A circle as a closed path (two half arcs). */
-private fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {
+internal fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {
     moveTo(cx - r, cy)
     arcToRelative(r, r, 0f, isMoreThanHalf = true, isPositiveArc = true, dx1 = 2 * r, dy1 = 0f)
     arcToRelative(r, r, 0f, isMoreThanHalf = true, isPositiveArc = true, dx1 = -2 * r, dy1 = 0f)

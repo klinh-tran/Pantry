@@ -177,7 +177,9 @@ fun AddFlow(
         },
     )
 
-    val pictureFor = { f: ItemForm -> categories.firstOrNull { it.id == f.categoryId }.let { (it?.name ?: "") to (it?.emoji ?: "🛒") } }
+    val pictureFor = { f: ItemForm ->
+        categories.firstOrNull { it.id == f.categoryId }.let { HopPicture(f.name, it?.name, it?.emoji ?: "🛒") }
+    }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
       Box(Modifier.fillMaxSize().safeDrawingPadding()) { // drawn outside the Scaffold, so keep clear of system bars
@@ -417,7 +419,7 @@ private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemF
             f.receiptRaw?.let { Text("Read as: $it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    ItemImage(f.imageUrl, f.photoPath, category?.emoji ?: "🛒", showOwnPhoto = f.showOwnPhoto, categoryName = category?.name)
+                    ItemImage(f.imageUrl, f.photoPath, category?.emoji ?: "🛒", showOwnPhoto = f.showOwnPhoto, categoryName = category?.name, itemName = f.name)
                     TextButton(onClick = onDetails) { Text("Details") }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -482,9 +484,22 @@ private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemF
     }
 }
 
+/** What a tile hopping into the fridge shows: the food's icon, else its category's, else the emoji (photos aren't loaded here). */
+private class HopPicture(val itemName: String, val categoryName: String?, val emoji: String)
+
+@Composable
+private fun HopTilePicture(p: HopPicture) {
+    // Photos aren't loaded for the hop (as before), so every tile shows its food or category icon.
+    when (val pic = app.mypantry.fridge.domain.noPhotoPicture(hasPicture = false, p.itemName, p.categoryName)) {
+        is app.mypantry.fridge.domain.NoPhotoPicture.Food -> IconBadge(FoodIcons.of(pic.icon), 36.dp)
+        is app.mypantry.fridge.domain.NoPhotoPicture.Category -> IconBadge(LineIcons.of(pic.icon), 36.dp)
+        null -> Text(p.emoji, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
 /** Door swings open, items hop onto the shelves (up to 6 shown), door closes, then [onDone]. */
 @Composable
-private fun FilingAnimation(emojis: List<Pair<String, String>>, onDone: () -> Unit) {
+private fun FilingAnimation(emojis: List<HopPicture>, onDone: () -> Unit) {
     val shown = emojis.take(6)
     val clock = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -511,7 +526,7 @@ private fun FilingAnimation(emojis: List<Pair<String, String>>, onDone: () -> Un
             Fridge(170.dp, 224.dp, doorAngle) {
                 Box(Modifier.offset(y = 74.dp).fillMaxWidth().height(3.dp).background(Shelf))
                 Box(Modifier.offset(y = 148.dp).fillMaxWidth().height(3.dp).background(Shelf))
-                shown.forEachIndexed { k, (categoryName, emoji) ->
+                shown.forEachIndexed { k, picture ->
                     val start = 0.5f + k * 0.28f
                     Box(
                         Modifier.offset(x = if (k % 2 == 0) 16.dp else 96.dp, y = (12 + (k / 2) * 74).dp).size(44.dp)
@@ -526,8 +541,7 @@ private fun FilingAnimation(emojis: List<Pair<String, String>>, onDone: () -> Un
                             .background(Color.White, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        val icon = app.mypantry.fridge.domain.categoryIconFor(categoryName)
-                        if (icon != null) IconBadge(LineIcons.of(icon), 36.dp) else Text(emoji, style = MaterialTheme.typography.titleLarge)
+                        HopTilePicture(picture)
                     }
                 }
             }
