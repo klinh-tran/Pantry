@@ -79,6 +79,18 @@ object RoomGeometry {
         (Zone.UnderCounter to Edge.Right) to Rect(372f, 462f, 18f, 140f), // last slot (372) … room edge
     )
 
+    /**
+     * More invisible tap-to-close areas: the empty band above the under-counter's items (76 px, from
+     * the counter's lower slots at 446 down to the under-counter shelf at 522), between its two
+     * hinge strips. Nothing is drawn; it never overlaps a slot or a [closeAreas] strip.
+     */
+    val closeBands: Map<Zone, Rect> = mapOf(
+        Zone.UnderCounter to Rect(210f, 446f, 162f, 76f),
+    )
+
+    /** The zone whose [closeBands] band is under ([x], [y]), if any. */
+    fun closeBandAt(x: Float, y: Float): Zone? = closeBands.entries.firstOrNull { it.value.contains(x, y) }?.key
+
     /** Every slot in the room (for the no-overlap check). */
     fun allSlots(): List<Pair<Zone, Rect>> = zones.flatMap { z -> (0 until z.capacity).map { z.zone to slot(z.zone, it) } }
 

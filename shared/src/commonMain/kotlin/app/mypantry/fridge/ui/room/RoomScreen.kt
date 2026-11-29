@@ -423,6 +423,7 @@ private class RoomInput(
         layout.tiles.firstOrNull { visible(it.zone) && it.slot.contains(p.x, p.y) }?.let { return RoomHit.Tile(it) }
         layout.overflows.firstOrNull { visible(it.zone) && it.slot.contains(p.x, p.y) }?.let { return RoomHit.More(it.zone) }
         doors.firstOrNull { isOpen(it.zone) && it.closeStrip.contains(p.x, p.y) }?.let { return RoomHit.Strip(it.zone) }
+        RoomGeometry.closeBandAt(p.x, p.y)?.takeIf { it in doorZones && isOpen(it) }?.let { return RoomHit.Strip(it) }
         return null
     }
 }

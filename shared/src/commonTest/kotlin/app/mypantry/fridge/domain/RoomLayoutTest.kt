@@ -315,6 +315,21 @@ class RoomLayoutTest {
         assertTrue(RoomGeometry.closeAreas.getValue(Zone.Freezer to RoomGeometry.Edge.Bottom).h * 0.41f >= 48f)
     }
 
+    @Test fun theBandAboveTheUnderCounterItemsClosesItAndOverlapsNothing() {
+        val band = RoomGeometry.closeBands.getValue(Zone.UnderCounter)
+        assertEquals(76f, band.h)
+        assertEquals(RoomGeometry.spec(Zone.UnderCounter).shelfTops.first(), band.bottom) // ends where its items start
+        RoomGeometry.allSlots().forEach { (zone, slot) -> assertFalse(band.overlaps(slot), "band overlaps a $zone slot $slot") }
+        RoomGeometry.closeAreas.forEach { (door, a) -> assertFalse(band.overlaps(a), "band overlaps $door close area $a") }
+        // A tap in the band closes the under-counter; just above, below or beside it does nothing.
+        assertEquals(Zone.UnderCounter, RoomGeometry.closeBandAt(band.x + band.w / 2, band.y + band.h / 2))
+        assertEquals(Zone.UnderCounter, RoomGeometry.closeBandAt(band.x, band.y))
+        assertEquals(null, RoomGeometry.closeBandAt(band.x + 10f, band.y - 0.5f)) // counter's lower slots
+        assertEquals(null, RoomGeometry.closeBandAt(band.x + 10f, band.bottom)) // the under-counter's first slot
+        assertEquals(null, RoomGeometry.closeBandAt(band.x - 0.5f, band.y + 30f)) // its left hinge strip / door edge
+        assertEquals(null, RoomGeometry.closeBandAt(band.right, band.y + 30f)) // its right hinge strip
+    }
+
     /** A pantry like the one on the phone: items in several zones, use-bys from past to none. */
     private fun mixedPantry(): List<PantryEntry> = listOf(
         e("Milk", location = "fridge", useBy = today.plus(1, kotlinx.datetime.DateTimeUnit.DAY)),
