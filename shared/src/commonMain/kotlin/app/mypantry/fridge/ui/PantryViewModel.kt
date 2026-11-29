@@ -412,11 +412,62 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         c.settings.put(BackupReminder.DISMISSED_KEY, BackupReminder.dismissedValue(today(), changes))
     }
 
+    // ---------- Sauces: the one-time "Move them?" ----------
+
+    /** Items that look like sauces in other built-in categories, until Move or Not now (empty = no card). */
+    val sauceOffer: StateFlow<List<app.mypantry.fridge.domain.SauceCandidate>> = combine(
+        c.settings.observe(app.mypantry.fridge.domain.SauceOffer.KEY), c.stock.observeEntries(), c.categories.observeAll(),
+    ) { done, e, cats ->
+        if (done != null || cats.none { it.name.equals(app.mypantry.fridge.domain.CategoryNames.SAUCES, ignoreCase = true) }) emptyList()
+        else app.mypantry.fridge.domain.SauceOffer.candidates(e)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    init {
+        // Nothing to offer once Sauces exists: it's done, so later items (filed by hand) never bring the card up.
+        viewModelScope.launch(writer) {
+            combine(c.settings.observe(app.mypantry.fridge.domain.SauceOffer.KEY), c.stock.observeEntries(), c.categories.observeAll()) { d, e, cats -> Triple(d, e, cats) }
+                .collect { (done, e, cats) ->
+                    if (done == null && cats.any { it.name.equals(app.mypantry.fridge.domain.CategoryNames.SAUCES, ignoreCase = true) } &&
+                        app.mypantry.fridge.domain.SauceOffer.candidates(e).isEmpty()
+                    ) runCatching { c.settings.put(app.mypantry.fridge.domain.SauceOffer.KEY, "1") }
+                }
+        }
+    }
+
+    /** "Not now" (or the sheet closed without moving): the offer never comes back. */
+    fun dismissSauceOffer() = io { c.settings.put(app.mypantry.fridge.domain.SauceOffer.KEY, "1") }
+
+    /** Moves the ticked products to Sauces in one transaction; one Undo puts them all back. */
+    fun moveToSauces(productIds: Set<Long>) {
+        viewModelScope.launch {
+            val result = withContext(writer) {
+                runCatching {
+                    val sauces = c.categories.all().firstOrNull { it.name.equals(app.mypantry.fridge.domain.CategoryNames.SAUCES, ignoreCase = true) }
+                        ?: return@runCatching null
+                    val before = c.products.moveToCategory(productIds, sauces.id)
+                    c.settings.put(app.mypantry.fridge.domain.SauceOffer.KEY, "1")
+                    if (before.isNotEmpty()) noteChanges(before.size)
+                    sauces.id to before
+                }
+            }
+            val (saucesId, before) = result.getOrNull() ?: run {
+                if (result.isFailure) cheer("Couldn't move them. Try again.")
+                return@launch
+            }
+            if (before.isEmpty()) return@launch
+            offerUndo(null, null, app.mypantry.fridge.domain.SauceOffer.moved(before.size)) {
+                if (c.products.restoreCategories(before, saucesId) > 0) noteChanges()
+            }
+        }
+    }
+
     // ---------- Undo ----------
 
     /** The latest "Use up" ([used]) or "Delete" ([binnedId]), undoable until its timer ends. Main thread only. */
     private class PendingUndo(
         val ui: UndoUi, val used: UsedUp?, val binnedId: Long? = null, val shownAt: Long,
+        /** Any other undo (moving to Sauces), run on the writer. */
+        val restore: (() -> Unit)? = null,
         var timer: Job? = null, var heldSince: Long? = null, var releasedAt: Long? = null,
     )
     private val clockStart = kotlin.time.TimeSource.Monotonic.markNow()
@@ -437,9 +488,9 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     private fun offerUndo(used: UsedUp, name: String?) =
         offerUndo(used, null, if (name.isNullOrBlank()) "Used up 1 item." else "Used up $name.")
 
-    private fun offerUndo(used: UsedUp?, binnedId: Long?, text: String) {
+    private fun offerUndo(used: UsedUp?, binnedId: Long?, text: String, restore: (() -> Unit)? = null) {
         pendingUndo?.let { finishUndo(it) } // one at a time: the previous one can't be undone any more
-        val p = PendingUndo(UndoUi(++undoSeq, text), used, binnedId, shownAt = nowMs())
+        val p = PendingUndo(UndoUi(++undoSeq, text), used, binnedId, shownAt = nowMs(), restore = restore)
         pendingUndo = p
         _undo.value = p.ui
         schedule(p)
@@ -482,6 +533,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         pendingUndo = null
         p.timer?.cancel()
         _undo.value = null
+        p.restore?.let { r -> io { runCatching(r).onFailure { cheer("Couldn't undo. Try again.") } }; return }
         val used = p.used
         if (used == null) { // "Delete": back from the bin
             p.binnedId?.let { id -> io { if (c.stock.restore(id)) noteChanges() } }

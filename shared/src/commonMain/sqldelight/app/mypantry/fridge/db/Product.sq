@@ -14,6 +14,9 @@ insert:
 INSERT INTO Product(name, brand, variant, barcode, categoryId, officialImageUrl)
 VALUES (?, ?, ?, ?, ?, ?);
 
+setCategory:
+UPDATE Product SET categoryId = ? WHERE id = ?;
+
 update:
 UPDATE Product SET name = ?, brand = ?, variant = ?, barcode = ?, categoryId = ?, officialImageUrl = ?
 WHERE id = ?;

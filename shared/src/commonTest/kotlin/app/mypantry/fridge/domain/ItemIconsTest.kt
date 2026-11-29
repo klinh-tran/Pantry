@@ -32,7 +32,8 @@ class ItemIconsTest {
         check(ItemIcon.Soup, "Tomato soup", "Baked beans", "Chopped tomatoes", "Tinned mixed")
         check(ItemIcon.Bowl, "Basmati rice", "Penne pasta", "Egg noodles", "Pot Noodle")
         check(ItemIcon.Wheat, "Plain flour", "Porridge oats", "Breakfast cereal")
-        check(ItemIcon.Bottle, "Olive oil", "Soy sauce", "Tomato ketchup", "Balsamic vinegar", "Fish sauce")
+        check(ItemIcon.Bottle, "Olive oil", "Balsamic vinegar", "Gravy granules", "Green pesto")
+        check(ItemIcon.SauceBottle, "Soy sauce", "Tomato ketchup", "Fish sauce", "Sweet chilli sauce", "Mayonnaise", "English mustard", "Garlic aioli")
         check(ItemIcon.Coffee, "Instant coffee", "Tea bags")
         check(ItemIcon.Cup, "Orange juice", "Apple juice", "Blackcurrant squash")
         check(ItemIcon.Glass, "Sparkling water", "Cola", "Lemonade", "Ginger beer", "Dr Pepper")
@@ -47,7 +48,7 @@ class ItemIconsTest {
         assertEquals(ItemIcon.entries.toSet(), ItemIcon.entries.filter { icon ->
             // every icon is reached by at least one name above
             listOf("Apples", "Lemons", "Cherries", "Carrots", "Mushrooms", "Peppers", "Kale", "Cucumber", "Chicken", "Cod", "Milk",
-                "Eggs", "Cheddar", "Bread", "Cake", "Cookies", "Pizza", "Ice cream", "Frozen", "Soup", "Rice", "Flour", "Ketchup",
+                "Eggs", "Cheddar", "Bread", "Cake", "Cookies", "Pizza", "Ice cream", "Frozen", "Soup", "Rice", "Flour", "Olive oil", "Ketchup",
                 "Coffee", "Juice", "Water", "Beer", "Sweets", "Bananas", "Tomatoes", "Onions", "Potatoes", "Broccoli", "Avocado",
             ).any { itemIconFor(it) == icon }
         }.toSet())

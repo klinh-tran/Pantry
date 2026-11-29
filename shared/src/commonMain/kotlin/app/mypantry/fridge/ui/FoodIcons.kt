@@ -164,7 +164,7 @@ object FoodIcons {
         }
     }
 
-    /** Oils, sauces, vinegar, ketchup. */
+    /** Oils, vinegar, jars (sauces have the squeezy bottle, [LineIcons.Sauce]). */
     val Bottle: ImageVector by lazy {
         icon("Bottle") {
             line {
@@ -308,6 +308,7 @@ object FoodIcons {
         ItemIcon.Bowl -> Bowl
         ItemIcon.Wheat -> Wheat
         ItemIcon.Bottle -> Bottle
+        ItemIcon.SauceBottle -> LineIcons.Sauce
         ItemIcon.Coffee -> LineIcons.Cup // the steaming mug
         ItemIcon.Cup -> JuiceCup
         ItemIcon.Glass -> Glass

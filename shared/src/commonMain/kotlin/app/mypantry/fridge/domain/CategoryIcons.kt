@@ -1,7 +1,7 @@
 package app.mypantry.fridge.domain
 
 /** The line icon of a built-in category. */
-enum class CategoryIcon { Carrot, Meat, Milk, Bread, Salad, Snowflake, Boxes, Cookie, Cup, Dots }
+enum class CategoryIcon { Carrot, Meat, Milk, Bread, Salad, Snowflake, Boxes, Sauce, Cookie, Cup, Dots }
 
 private val builtInIcons: Map<String, CategoryIcon> = mapOf(
     CategoryNames.FRUIT_VEG to CategoryIcon.Carrot,
@@ -11,13 +11,14 @@ private val builtInIcons: Map<String, CategoryIcon> = mapOf(
     CategoryNames.READY to CategoryIcon.Salad,
     CategoryNames.FROZEN to CategoryIcon.Snowflake,
     CategoryNames.CUPBOARD to CategoryIcon.Boxes,
+    CategoryNames.SAUCES to CategoryIcon.Sauce,
     CategoryNames.SNACKS to CategoryIcon.Cookie,
     CategoryNames.DRINKS to CategoryIcon.Cup,
     CategoryNames.OTHER to CategoryIcon.Dots,
 ).mapKeys { it.key.lowercase() }
 
 /**
- * The line icon for one of the 10 built-in categories, found by its name (the seeded names; ids
+ * The line icon for one of the 11 built-in categories, found by its name (the seeded names; ids
  * change after "Clear all data" or a restore, names don't), never from the stored emoji. Null for
  * a category the user added: it keeps showing its own emoji.
  */

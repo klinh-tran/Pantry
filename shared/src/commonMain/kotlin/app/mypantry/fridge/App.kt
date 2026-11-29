@@ -91,6 +91,7 @@ fun App(container: AppContainer) {
     val cheer by vm.cheer.collectAsStateWithLifecycle()
     val undo by vm.undo.collectAsStateWithLifecycle()
     val backupReminder by vm.backupReminder.collectAsStateWithLifecycle()
+    val sauceOffer by vm.sauceOffer.collectAsStateWithLifecycle()
     val streak by vm.streak.collectAsStateWithLifecycle()
     var adding by rememberSaveable { mutableStateOf(false) }
     val backup by vm.backup.collectAsStateWithLifecycle()
@@ -212,6 +213,7 @@ fun App(container: AppContainer) {
                         entries, pantryView, today, query, { query = it }, onEdit, onDelta,
                         showBackupReminder = backupReminder, onBackUp = { showSettings = true },
                         onDismissReminder = vm::dismissBackupReminder, actions = rowActions,
+                        sauceOffer = sauceOffer, onMoveSauces = vm::moveToSauces, onDismissSauces = vm::dismissSauceOffer,
                     )
                     tab == 1 -> EatSoonScreen(entries, today, onEdit, onDelta, rowActions)
                     else -> {

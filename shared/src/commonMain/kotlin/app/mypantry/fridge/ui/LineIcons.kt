@@ -71,7 +71,7 @@ object LineIcons {
         }
     }
 
-    // ---------- The 10 built-in categories ----------
+    // ---------- The 11 built-in categories ----------
 
     val Carrot: ImageVector by lazy {
         icon("Carrot") {
@@ -174,6 +174,19 @@ object LineIcons {
         }
     }
 
+    /** Sauces: a squeezy bottle (pointed nozzle, cap, rounded shoulders) with a drop on its label. */
+    val Sauce: ImageVector by lazy {
+        icon("Sauce") {
+            line { moveTo(11f, 6f); lineTo(11.5f, 2.9f); quadTo(12f, 2.3f, 12.5f, 2.9f); lineTo(13f, 6f) }
+            line { moveTo(9.5f, 6f); lineTo(14.5f, 6f); lineTo(14.5f, 8.5f); lineTo(9.5f, 8.5f); close() }
+            line {
+                moveTo(9.5f, 8.5f); quadTo(7f, 9.5f, 7f, 12.5f); lineTo(7.5f, 19.5f); quadTo(7.6f, 21f, 9f, 21f); lineTo(15f, 21f)
+                quadTo(16.4f, 21f, 16.5f, 19.5f); lineTo(17f, 12.5f); quadTo(17f, 9.5f, 14.5f, 8.5f)
+            }
+            line { moveTo(12f, 12.5f); quadTo(10f, 15.2f, 10f, 16.3f); quadTo(10f, 18f, 12f, 18f); quadTo(14f, 18f, 14f, 16.3f); quadTo(14f, 15.2f, 12f, 12.5f); close() }
+        }
+    }
+
     /** Other: three dots. */
     val Dots: ImageVector by lazy {
         icon("Dots") { line { circle(6f, 12f, 1f); circle(12f, 12f, 1f); circle(18f, 12f, 1f) } }
@@ -201,6 +214,7 @@ object LineIcons {
         CategoryIcon.Salad -> Salad
         CategoryIcon.Snowflake -> Snowflake
         CategoryIcon.Boxes -> Boxes
+        CategoryIcon.Sauce -> Sauce
         CategoryIcon.Cookie -> Cookie
         CategoryIcon.Cup -> Cup
         CategoryIcon.Dots -> Dots
