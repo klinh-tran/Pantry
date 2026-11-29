@@ -10,6 +10,7 @@ import app.mypantry.fridge.db.PantryDatabase
 import app.mypantry.fridge.domain.Streak
 import app.mypantry.fridge.domain.FieldLimits
 import app.mypantry.fridge.domain.ImageLinks
+import app.mypantry.fridge.domain.clampUseByDays
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -270,11 +271,12 @@ class BackupService(
             val pid = productIds.getValue(row.productId)
             val addedOn = LocalDate.parse(row.addedOn)
             val useByDate = row.useByDate?.let { LocalDate.parse(it) }
+            val useByDays = clampUseByDays(row.useByDays) // more than ~100 years (a damaged or edited file) counts as 100
             // A deleted time in the future (another phone's clock) counts from now, so it is still purged after 14 days.
             val deletedAt = row.deletedAt?.coerceAtMost(nowMillis)
-            val key = listOf(pid, row.qty, row.unit, addedOn, row.useByDays, useByDate, row.note, deletedAt)
+            val key = listOf(pid, row.qty, row.unit, addedOn, useByDays, useByDate, row.note, deletedAt)
             if (mode == ImportMode.Merge) {
-                val same = db.stockItemQueries.countSame(pid, row.qty, row.unit, addedOn, row.useByDays, useByDate, row.note, deletedAt).executeAsOne()
+                val same = db.stockItemQueries.countSame(pid, row.qty, row.unit, addedOn, useByDays, useByDate, row.note, deletedAt).executeAsOne()
                 val free = same - (inserted[key] ?: 0) - (absorbed[key] ?: 0)
                 if (free > 0) {
                     absorbed[key] = (absorbed[key] ?: 0) + 1
@@ -287,7 +289,7 @@ class BackupService(
                 if (dryRun) "dry-run" else platform.photos.save(bytes, row.photo.substringAfterLast('.')).also { written += it }
             }
             if (photoPath != null) s = s.copy(photosAdded = s.photosAdded + 1)
-            val newId = stock.add(pid, addedOn, row.qty, row.unit, row.useByDays, useByDate, photoPath, row.note, row.showOwnPhoto)
+            val newId = stock.add(pid, addedOn, row.qty, row.unit, useByDays, useByDate, photoPath, row.note, row.showOwnPhoto)
             if (deletedAt != null) stock.moveToBin(newId, deletedAt)
             inserted[key] = (inserted[key] ?: 0) + 1
             s = s.copy(stockAdded = s.stockAdded + 1)
@@ -342,6 +344,10 @@ internal fun withoutRoomFields(root: JsonObject): JsonObject = JsonObject(
     },
 )
 
+/** A real calendar date in a sane range (years 1900–2200), so date sums can never overflow. */
+private fun plausibleDate(text: String): Boolean =
+    runCatching { LocalDate.parse(text) }.getOrNull()?.let { it.year in 1900..2200 } ?: false
+
 fun validateBackup(f: BackupFile): String? {
     if (f.format != BACKUP_FORMAT) return "unknown format"
     val rows = f.categories.size + f.products.size + f.stock.size + f.aliases.size + f.settings.size
@@ -367,8 +373,8 @@ fun validateBackup(f: BackupFile): String? {
         if (!s.qty.isFinite() || s.qty < 0) return "an item has a negative or invalid quantity"
         if ((s.useByDays ?: 0) < 0) return "an item has negative use-by days"
         if ((s.deletedAt ?: 0) < 0) return "an item has a bad deleted time"
-        if (runCatching { LocalDate.parse(s.addedOn) }.isFailure) return "an item has a bad date"
-        if (s.useByDate != null && runCatching { LocalDate.parse(s.useByDate) }.isFailure) return "an item has a bad use-by date"
+        if (!plausibleDate(s.addedOn)) return "an item has a bad date"
+        if (s.useByDate != null && !plausibleDate(s.useByDate)) return "an item has a bad use-by date"
         if (s.photo != null && !isSafePhotoEntry(s.photo)) return "an item has a bad photo name"
         if (s.note.length > FieldLimits.NOTE || (s.unit?.length ?: 0) > FieldLimits.UNIT) return "an item field is too long"
     }

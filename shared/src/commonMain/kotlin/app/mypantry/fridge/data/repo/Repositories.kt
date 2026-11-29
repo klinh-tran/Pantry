@@ -10,6 +10,7 @@ import app.mypantry.fridge.db.Product
 import app.mypantry.fridge.db.StockItem
 import app.mypantry.fridge.domain.BIN_DAYS
 import app.mypantry.fridge.domain.DAY_MS
+import app.mypantry.fridge.domain.MAX_USE_BY_DAYS
 import app.mypantry.fridge.domain.PantryEntry
 import app.mypantry.fridge.domain.Streak
 import app.mypantry.fridge.domain.FieldLimits
@@ -142,6 +143,7 @@ private fun requireStock(qty: Double, useByDays: Long?, unit: String? = null, no
     require((unit?.length ?: 0) <= FieldLimits.UNIT) { "Unit too long" }
     require(note.length <= FieldLimits.NOTE) { "Note too long" }
     require(useByDays == null || useByDays >= 0) { "Use-by days must not be negative" }
+    require(useByDays == null || useByDays <= MAX_USE_BY_DAYS) { "Use-by days must be at most $MAX_USE_BY_DAYS" }
 }
 
 internal fun normaliseAlias(raw: String) = SafeText.line(raw).trim().lowercase().replace(Regex("\\s+"), " ")
