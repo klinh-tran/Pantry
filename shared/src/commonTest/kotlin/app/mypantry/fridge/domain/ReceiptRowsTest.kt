@@ -130,10 +130,13 @@ class ReceiptRowsTest {
 
     @Test fun checkoutScreenRowsAndBadges() {
         assertEquals(
-            listOf("Your basket", "Bananas £0.48", "1 x £0.48", "Bananas £0.48", "1 x £0.48", "Oat Milk 1L £1.20", "1 x £1.20",
-                "Bananas £0.48", "1 x £0.48", "Items 4 Total £2.64", "Pay"),
+            // Only the item list: the heading, the count, the total and the Pay button are left out.
+            listOf("Bananas £0.48", "1 x £0.48", "Bananas £0.48", "1 x £0.48", "Oat Milk 1L £1.20", "1 x £1.20", "Bananas £0.48", "1 x £0.48"),
             ReceiptRows.rows(checkoutScreen.pieces),
         )
+        val r = ReceiptRows.layout(checkoutScreen.pieces)
+        assertEquals(2.64, r.total)
+        assertEquals(4, r.count)
         assertEveryVariant(listOf("Bananas" to 3.0, "Oat Milk 1L" to 1.0), checkoutScreen)
     }
 
