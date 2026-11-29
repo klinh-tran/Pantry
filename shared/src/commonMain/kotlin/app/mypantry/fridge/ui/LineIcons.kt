@@ -185,6 +185,22 @@ object LineIcons {
         CategoryIcon.Dots -> Dots
     }
 
+    /** Settings: a cog. */
+    val Cog: ImageVector by lazy {
+        icon("Cog") {
+            line {
+                moveTo(18.89f, 9.89f); lineTo(21.19f, 10.55f); lineTo(21.19f, 13.45f); lineTo(18.89f, 14.11f); lineTo(18.36f, 15.38f)
+                lineTo(19.52f, 17.47f); lineTo(17.47f, 19.52f); lineTo(15.38f, 18.36f); lineTo(14.11f, 18.89f); lineTo(13.45f, 21.19f)
+                lineTo(10.55f, 21.19f); lineTo(9.89f, 18.89f); lineTo(8.62f, 18.36f); lineTo(6.53f, 19.52f); lineTo(4.48f, 17.47f)
+                lineTo(5.64f, 15.38f); lineTo(5.11f, 14.11f); lineTo(2.81f, 13.45f); lineTo(2.81f, 10.55f); lineTo(5.11f, 9.89f)
+                lineTo(5.64f, 8.62f); lineTo(4.48f, 6.53f); lineTo(6.53f, 4.48f); lineTo(8.62f, 5.64f); lineTo(9.89f, 5.11f)
+                lineTo(10.55f, 2.81f); lineTo(13.45f, 2.81f); lineTo(14.11f, 5.11f); lineTo(15.38f, 5.64f); lineTo(17.47f, 4.48f)
+                lineTo(19.52f, 6.53f); lineTo(18.36f, 8.62f); close()
+            }
+            line { circle(12f, 12f, 3f) }
+        }
+    }
+
     val Trash: ImageVector by lazy {
         icon("Trash") {
             line { moveTo(4f, 7f); lineTo(20f, 7f) }

@@ -152,10 +152,10 @@ fun App(container: AppContainer) {
                     },
                     actions = {
                         if (!showSettings) {
-                            TextButton(
-                                onClick = { showSettings = true },
-                                modifier = Modifier.semantics { contentDescription = "Settings" },
-                            ) { Text("⚙️", fontSize = iconTextSize(22.dp), modifier = Modifier.clearAndSetSemantics {}) }
+                            // 48 dp tap target; TalkBack reads "Settings" (the icon's own label).
+                            androidx.compose.material3.IconButton(onClick = { showSettings = true }, modifier = Modifier.size(48.dp)) {
+                                androidx.compose.material3.Icon(LineIcons.Cog, contentDescription = "Settings")
+                            }
                         }
                     },
                 )
