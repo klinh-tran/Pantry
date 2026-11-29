@@ -97,11 +97,14 @@ fun PagesView(
                 },
             ) {
                 Column {
-                    Text(
-                        "${group.first().categoryEmoji}  ${group.first().categoryName}",
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
-                    )
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        CategoryBadge(group.first().categoryName, group.first().categoryEmoji, 32.dp)
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+                        Text(group.first().categoryName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
                     LazyColumn(
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),

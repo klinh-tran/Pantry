@@ -1,0 +1,32 @@
+package app.mypantry.fridge.domain
+
+import app.mypantry.fridge.data.db.SeedCategories
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+
+class CategoryIconsTest {
+    @Test fun everyBuiltInCategoryHasItsOwnIcon() {
+        assertEquals(
+            listOf(
+                CategoryIcon.Carrot, CategoryIcon.Meat, CategoryIcon.Milk, CategoryIcon.Bread, CategoryIcon.Salad,
+                CategoryIcon.IceCube, CategoryIcon.Boxes, CategoryIcon.Cookie, CategoryIcon.Cup, CategoryIcon.Dots,
+            ),
+            SeedCategories.map { categoryIconFor(it.name) },
+        )
+        assertEquals(10, SeedCategories.mapNotNull { categoryIconFor(it.name) }.toSet().size) // no two alike
+    }
+
+    @Test fun cupboardAndOtherDiffer() {
+        assertNotEquals(categoryIconFor(CategoryNames.CUPBOARD), categoryIconFor(CategoryNames.OTHER))
+    }
+
+    @Test fun foundByNameNotByTheStoredEmoji() {
+        assertEquals(CategoryIcon.Cup, categoryIconFor("  drinks ")) // spacing and case don't matter
+        // A category the user added (or a renamed one) has no icon: it keeps showing its stored emoji.
+        assertNull(categoryIconFor("Baby food"))
+        assertNull(categoryIconFor("🥦"))
+        assertNull(categoryIconFor(""))
+    }
+}
