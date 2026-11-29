@@ -2,6 +2,9 @@ package app.mypantry.fridge.ui
 
 import app.mypantry.fridge.db.Category
 import app.mypantry.fridge.db.Product
+import app.mypantry.fridge.domain.PackPhoto
+import app.mypantry.fridge.domain.PhotoQuery
+import app.mypantry.fridge.domain.PhotoSuggest
 import app.mypantry.fridge.domain.ReceiptItem
 import app.mypantry.fridge.domain.ReceiptText
 
@@ -50,3 +53,20 @@ fun receiptForms(items: List<ReceiptItem>, productForAlias: (String) -> Product?
         }
         form.copy(receiptGuess = form.receiptFingerprint())
     }
+
+/**
+ * The Open Food Facts search for this review line's photo suggestion, or null: only receipt lines
+ * with no picture of their own yet (a photo or image always wins) and a brand ([PhotoSuggest.queryFor]).
+ */
+fun ItemForm.photoQuery(): PhotoQuery? =
+    if (receiptRaw == null || imageUrl != null || photoPath != null) null else PhotoSuggest.queryFor(name, brand, variant, receiptRaw)
+
+/** The suggestion to show on this line now with its key, or null (none found yet, dismissed, or the line has a picture). */
+fun ItemForm.packPhoto(ui: PhotoSuggestUi): Pair<String, PackPhoto>? {
+    val key = photoQuery()?.key ?: return null
+    if (key in ui.dismissed) return null
+    return ui.found[key]?.let { key to it }
+}
+
+/** "Use photo": the suggested image goes on the line, saved with it on Confirm like a scanned product's. Only the photo. */
+fun ItemForm.withPackPhoto(p: PackPhoto): ItemForm = copy(imageUrl = p.imageUrl, showOwnPhoto = false)

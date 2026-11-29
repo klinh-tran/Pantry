@@ -40,8 +40,10 @@ class AppContainer(
     val wipe = DataWipe(db, photos) {
         driver.execute(null, "VACUUM", 0) // deleted rows don't stay readable inside the file
     }
-    /** Built on first scan, so no network client is created at launch. */
+    /** The one network client, built on first use (a scan or a receipt photo suggestion), not at launch. */
+    val network: OffFetcher by lazy { offFetcher ?: KtorOffFetcher(pantryHttpClient()) }
+    /** Built on first scan. */
     val lookup by lazy {
-        BarcodeLookupService(db, offFetcher ?: KtorOffFetcher(pantryHttpClient())) { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
+        BarcodeLookupService(db, network) { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
     }
 }
