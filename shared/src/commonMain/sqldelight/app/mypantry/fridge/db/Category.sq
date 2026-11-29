@@ -14,5 +14,8 @@ SELECT COUNT(*) FROM Category;
 insert:
 INSERT INTO Category(name, emoji, sortOrder) VALUES (?, ?, ?);
 
+shiftAfter:
+UPDATE Category SET sortOrder = sortOrder + 1 WHERE sortOrder > ?;
+
 deleteAll:
 DELETE FROM Category;

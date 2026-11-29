@@ -51,6 +51,9 @@ private val emojiTable: Map<ItemIcon, EmojiChoice> = mapOf(
     ItemIcon.Bowl to EmojiChoice("🍚", "noodle, ramen" to "🍜", "pasta, spaghetti, penne, fusilli, macaroni, tagliatelle, linguine, rigatoni" to "🍝"),
     ItemIcon.Wheat to EmojiChoice("🥣", "flour" to "🌾"),
     ItemIcon.Bottle to EmojiChoice("🫙", "olive oil, oil" to "🫒", "jam, marmalade" to "🍯"),
+    ItemIcon.SauceBottle to EmojiChoice(
+        "🫙", "hot sauce, chilli sauce, sriracha" to "🌶️", "ketchup, tomato sauce, pasta sauce" to "🍅",
+    ),
     ItemIcon.Coffee to EmojiChoice("☕", "tea, teabag" to "🍵"),
     ItemIcon.Cup to EmojiChoice("🧃", "smoothie" to "🥤"),
     ItemIcon.Glass to EmojiChoice("🥤", "coconut water" to "🥥", "water" to "💧"),

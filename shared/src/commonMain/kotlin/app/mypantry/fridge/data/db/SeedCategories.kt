@@ -11,6 +11,7 @@ val SeedCategories = listOf(
     SeedCategory("Fridge ready meals & salad", "🥗"),
     SeedCategory("Frozen", "🧊"),
     SeedCategory("Cupboard", "🥫"),
+    SeedCategory("Sauces", "🫙"),
     SeedCategory("Snacks", "🍪"),
     SeedCategory("Drinks", "🧃"),
     SeedCategory("Other", "📦"),

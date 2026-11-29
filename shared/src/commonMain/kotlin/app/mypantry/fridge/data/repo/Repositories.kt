@@ -40,11 +40,36 @@ import kotlin.coroutines.CoroutineContext
 class CategoryRepo(private val db: PantryDatabase, private val ctx: CoroutineContext = Dispatchers.IO) {
     private val q get() = db.categoryQueries
 
-    /** Inserts the default categories once; safe to call on every launch. */
+    /**
+     * Inserts the default categories on first run, and adds any built-in category an older version
+     * or an older backup didn't have (Sauces) by [ensureBuiltIns]. Safe to call on every launch.
+     */
     fun seedIfEmpty() = db.transaction {
         if (q.count().executeAsOne() == 0L) {
             SeedCategories.forEachIndexed { i, c -> q.insert(c.name, c.emoji, i.toLong()) }
+        } else {
+            ensureBuiltIns()
         }
+    }
+
+    /**
+     * Adds each built-in category missing by name (any case) straight after the built-in before it
+     * (Sauces after Cupboard), moving the later ones down one place. Nothing else changes: no item
+     * moves category. One transaction; returns how many were added.
+     */
+    fun ensureBuiltIns(): Int = db.transactionWithResult {
+        var added = 0
+        SeedCategories.forEachIndexed { i, seed ->
+            val have = q.selectAll().executeAsList()
+            if (have.any { it.name.trim().equals(seed.name, ignoreCase = true) }) return@forEachIndexed
+            val before = SeedCategories.take(i).asReversed()
+                .firstNotNullOfOrNull { b -> have.firstOrNull { it.name.trim().equals(b.name, ignoreCase = true) } }
+            val after = before?.sortOrder ?: -1L
+            q.shiftAfter(after)
+            q.insert(seed.name, seed.emoji, after + 1)
+            added++
+        }
+        added
     }
 
     fun all(): List<Category> = q.selectAll().executeAsList()
@@ -94,6 +119,39 @@ class ProductRepo(private val db: PantryDatabase) {
             }
         }
     fun byBarcode(barcode: String): Product? = q.selectByBarcode(barcode).executeAsOneOrNull()
+
+    /**
+     * Moves [productIds] (all their stock lines) to [categoryId] in one transaction. Returns each moved
+     * product's previous category (for Undo); gone products and ones already there are skipped.
+     */
+    fun moveToCategory(productIds: Collection<Long>, categoryId: Long): Map<Long, Long> = db.transactionWithResult {
+        require(db.categoryQueries.selectAll().executeAsList().any { it.id == categoryId }) { "unknown category" }
+        val before = mutableMapOf<Long, Long>()
+        for (id in productIds.distinct()) {
+            val p = q.selectById(id).executeAsOneOrNull() ?: continue
+            if (p.categoryId == categoryId) continue
+            before[id] = p.categoryId
+            q.setCategory(categoryId, id)
+        }
+        before
+    }
+
+    /**
+     * Undo of [moveToCategory]: puts each product back in its previous category, but only if it is
+     * still in [movedTo] and the old category still exists (anything changed since is left alone).
+     * One transaction; returns how many went back.
+     */
+    fun restoreCategories(previous: Map<Long, Long>, movedTo: Long): Int = db.transactionWithResult {
+        val cats = db.categoryQueries.selectAll().executeAsList().map { it.id }.toSet()
+        var n = 0
+        for ((id, old) in previous) {
+            val p = q.selectById(id).executeAsOneOrNull() ?: continue
+            if (p.categoryId != movedTo || old !in cats) continue
+            q.setCategory(old, id)
+            n++
+        }
+        n
+    }
 
     /**
      * Gives [pid] this barcode. A barcode another product already has stays where it is: with

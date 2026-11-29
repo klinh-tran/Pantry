@@ -70,7 +70,7 @@ class ItemEmojiTest {
         check("🍚", "Basmati rice")
         check("🌾", "Plain flour")
         check("🫒", "Olive oil")
-        check("🫙", "Tomato ketchup")
+        check("🍅", "Tomato ketchup") // sauces have their own emoji
         check("🍯", "Strawberry jam")
         check("☕", "Instant coffee")
         check("🍵", "Teabags")
@@ -87,7 +87,7 @@ class ItemEmojiTest {
         check("🥦", "Broccoli")
         check("🥑", "Avocados")
         check("🧊", "Frozen")
-        assertTrue(itemEmojiPhraseCount in 60..120, "$itemEmojiPhraseCount")
+        assertTrue(itemEmojiPhraseCount in 60..130, "$itemEmojiPhraseCount")
     }
 
     @Test fun unknownAndEmptyNamesHaveNoFoodEmoji() {

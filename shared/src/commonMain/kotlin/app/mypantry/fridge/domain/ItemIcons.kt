@@ -1,12 +1,12 @@
 package app.mypantry.fridge.domain
 
-/** The line icon for a food, shown when an item has no photo (34 generic shapes, no brands). */
+/** The line icon for a food, shown when an item has no photo (35 generic shapes, no brands). */
 enum class ItemIcon {
     Apple, Lemon, Cherry, Carrot, Mushroom, Pepper, Leaf, Salad,
     Meat, Fish, Milk, Egg, Cheese,
     Bread, Cake, Cookie,
     Pizza, IceCream, Snowflake,
-    Soup, Bowl, Wheat, Bottle,
+    Soup, Bowl, Wheat, Bottle, SauceBottle,
     Coffee, Cup, Glass, Beer, Candy,
     Banana, Tomato, Onion, Potato, Broccoli, Avocado,
 }
@@ -47,7 +47,8 @@ private val rules: List<IconRule> = listOf(
     IconRule(ItemIcon.Cake, "cake, cheesecake, cupcake, muffin, pastry, croissant, pain au chocolat, doughnut, donut, brownie, danish, scone, tart, sausage roll, eclair, pie"),
     IconRule(ItemIcon.Cookie, "biscuit, cookie, digestive, shortbread, hobnob"),
     IconRule(ItemIcon.Bread, "bread, roll, wrap, bagel, baguette, loaf, toast, crumpet, pitta, pita, naan, tortilla, sourdough, brioche, ciabatta, bun, focaccia, english muffin, sandwich"),
-    IconRule(ItemIcon.Bottle, "sauce, ketchup, mayonnaise, mayo, oil, vinegar, dressing, mustard, relish, gravy, pesto, salsa, jam, marmalade"),
+    IconRule(ItemIcon.SauceBottle, "sauce, ketchup, mayonnaise, mayo, dressing, salad cream, mustard, relish, sriracha, hoisin, aioli"),
+    IconRule(ItemIcon.Bottle, "oil, vinegar, gravy, pesto, salsa, jam, marmalade"),
     IconRule(ItemIcon.Leaf, "green bean, runner bean, broad bean, edamame"),
     IconRule(ItemIcon.Coffee, "coffee, tea, teabag, espresso, latte, cappuccino, hot chocolate"),
     IconRule(ItemIcon.Candy, "jelly bean, sweets, chocolate, candy, toffee, fudge, marshmallow, lollipop, jelly baby, pastille, wine gum"),

@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import app.mypantry.fridge.ui.SettingsScreen
 import app.mypantry.fridge.ui.BackupReminderCard
+import app.mypantry.fridge.ui.SauceOfferCard
 import app.mypantry.fridge.ui.room.RoomScreen
 import androidx.compose.foundation.layout.Column
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,6 +96,7 @@ fun App(container: AppContainer) {
     val cheer by vm.cheer.collectAsStateWithLifecycle()
     val undo by vm.undo.collectAsStateWithLifecycle()
     val backupReminder by vm.backupReminder.collectAsStateWithLifecycle()
+    val sauceOffer by vm.sauceOffer.collectAsStateWithLifecycle()
     val streak by vm.streak.collectAsStateWithLifecycle()
     var adding by rememberSaveable { mutableStateOf(false) }
     val backup by vm.backup.collectAsStateWithLifecycle()
@@ -224,7 +226,11 @@ fun App(container: AppContainer) {
                         onOpenBin = { showBin = true },
                     )
                     roomMode -> Column {
-                        if (backupReminder && !roomFull) {
+                        if (sauceOffer.isNotEmpty() && !roomFull) {
+                            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                SauceOfferCard(sauceOffer, onMove = vm::moveToSauces, onDismiss = vm::dismissSauceOffer)
+                            }
+                        } else if (backupReminder && !roomFull) {
                             Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                                 BackupReminderCard(onBackUp = { showSettings = true }, onDismiss = vm::dismissBackupReminder)
                             }
@@ -249,6 +255,7 @@ fun App(container: AppContainer) {
                         entries, pantryView, today, query, { query = it }, onEdit, onDelta,
                         showBackupReminder = backupReminder, onBackUp = { showSettings = true },
                         onDismissReminder = vm::dismissBackupReminder, actions = rowActions,
+                        sauceOffer = sauceOffer, onMoveSauces = vm::moveToSauces, onDismissSauces = vm::dismissSauceOffer,
                     )
                     tab == 1 -> EatSoonScreen(entries, today, onEdit, onDelta, rowActions)
                     else -> {

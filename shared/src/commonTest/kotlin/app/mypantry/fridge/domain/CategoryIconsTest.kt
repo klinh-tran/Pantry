@@ -11,11 +11,11 @@ class CategoryIconsTest {
         assertEquals(
             listOf(
                 CategoryIcon.Carrot, CategoryIcon.Meat, CategoryIcon.Milk, CategoryIcon.Bread, CategoryIcon.Salad,
-                CategoryIcon.Snowflake, CategoryIcon.Boxes, CategoryIcon.Cookie, CategoryIcon.Cup, CategoryIcon.Dots,
+                CategoryIcon.Snowflake, CategoryIcon.Boxes, CategoryIcon.Sauce, CategoryIcon.Cookie, CategoryIcon.Cup, CategoryIcon.Dots,
             ),
             SeedCategories.map { categoryIconFor(it.name) },
         )
-        assertEquals(10, SeedCategories.mapNotNull { categoryIconFor(it.name) }.toSet().size) // no two alike
+        assertEquals(SeedCategories.size, SeedCategories.mapNotNull { categoryIconFor(it.name) }.toSet().size) // no two alike
     }
 
     @Test fun mealIdeasUseTheirMainIngredientsIconElseTheForkAndKnife() {

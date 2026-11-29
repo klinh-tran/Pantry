@@ -419,6 +419,46 @@ class BackupTest {
         assertEquals(4, b.stock.all().size)
     }
 
+    // ---------- Sauces (added after v1.1: older backups don't have it) ----------
+
+    /** [zip] as an older version wrote it: no Sauces category, the 10 old ones numbered 0–9. */
+    private fun Phone.withoutSauces(zip: ByteArray, version: Int): ByteArray = rezip(zip, { root ->
+        val cats = root["categories"]!!.jsonArray.map { it.jsonObject }.filter { it["name"]!!.toString() != "\"Sauces\"" }
+            .mapIndexed { i, c -> c.with("sortOrder", JsonPrimitive(i)) }
+        val stock = root["stock"]!!.jsonArray.map { if (version <= 2) JsonObject(it.jsonObject - "showOwnPhoto") else it }
+        root.with("schemaVersion", JsonPrimitive(version)).with("categories", JsonArray(cats)).with("stock", JsonArray(stock))
+    })
+
+    @Test fun olderBackupsWithoutSaucesStillImportAndSaucesComesBackAfterCupboard() {
+        val names = app.mypantry.fridge.data.db.SeedCategories.map { it.name }
+        assertEquals("Sauces", names[names.indexOf("Cupboard") + 1])
+        for (version in listOf(1, 2, 3)) for (mode in ImportMode.entries) {
+            val a = Phone().apply { fill() }
+            val old = a.withoutSauces(a.backup.exportZip(now), version)
+            assertTrue("Sauces" !in JvmZipCodec.read(old).getValue(DATA_ENTRY).decodeToString())
+            val b = Phone()
+            b.backup.import(b.parseOk(old), mode, now)
+            assertEquals(names, b.categories.all().map { it.name }, "v$version $mode")
+            assertEquals(names.indices.map { it.toLong() }, b.categories.all().map { it.sortOrder }, "v$version $mode")
+            assertEquals(4, b.stock.all().size, "v$version $mode")
+            // Nothing changed category: the noodles are still in Cupboard.
+            val cats = b.categories.all().associate { it.id to it.name }
+            val prods = b.db.productQueries.selectAllProducts().executeAsList().associate { it.name to cats[it.categoryId] }
+            assertEquals(mapOf("Semi-skimmed milk" to "Dairy & eggs", "Instant noodles" to "Cupboard", "Bananas" to "Fruit & veg"), prods, "v$version $mode")
+        }
+    }
+
+    @Test fun aSauceInABackupRoundTripsAndTheOfferStaysOnThePhone() {
+        val a = Phone().apply { fill() }
+        a.products.insert("Tomato ketchup", a.cat("Sauces"), "Squeezy Co")
+        a.settings.put(app.mypantry.fridge.domain.SauceOffer.KEY, "1")
+        val file = a.parseOk(a.backup.exportZip(now)).file
+        assertTrue(file.settings.none { it.key == app.mypantry.fridge.domain.SauceOffer.KEY })
+        val b = Phone()
+        b.backup.import(b.parseOk(a.backup.exportZip(now)), ImportMode.Replace, now)
+        assertEquals(a.normalised(aliases = false).take(2), b.normalised(aliases = false).take(2))
+    }
+
     // ---------- Recently deleted ----------
 
     private val binnedAt = 1_790_000_000_000L // in the past, so import keeps it as is

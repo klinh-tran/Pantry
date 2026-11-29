@@ -80,6 +80,8 @@ fun PantryScreen(
     onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit,
     showBackupReminder: Boolean = false, onBackUp: () -> Unit = {}, onDismissReminder: () -> Unit = {},
     actions: RowActions? = null,
+    sauceOffer: List<app.mypantry.fridge.domain.SauceCandidate> = emptyList(),
+    onMoveSauces: (Set<Long>) -> Unit = {}, onDismissSauces: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -89,7 +91,8 @@ fun PantryScreen(
                 trailingIcon = if (query.isNotEmpty()) ({ TextButton(onClick = { onQuery("") }) { Text("Clear") } }) else null,
             )
             SearchStamp(query, entries)
-            if (showBackupReminder && query.isEmpty()) BackupReminderCard(onBackUp, onDismissReminder)
+            if (sauceOffer.isNotEmpty() && query.isEmpty()) SauceOfferCard(sauceOffer, onMoveSauces, onDismissSauces)
+            else if (showBackupReminder && query.isEmpty()) BackupReminderCard(onBackUp, onDismissReminder)
         }
         if (entries.isEmpty()) {
             EmptyMessage("Your pantry is empty.\nTap the + button to put something in.")

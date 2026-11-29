@@ -35,6 +35,6 @@ class ForeignKeyTest {
     @Test fun aCategoryInUseCannotBeDeleted() {
         products.insert("Milk", categories.all().first().id)
         assertFailsWith<Exception> { db.categoryQueries.deleteAll() }
-        assertEquals(10, categories.all().size)
+        assertEquals(app.mypantry.fridge.data.db.SeedCategories.size, categories.all().size)
     }
 }

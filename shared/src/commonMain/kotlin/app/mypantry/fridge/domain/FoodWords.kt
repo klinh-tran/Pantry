@@ -57,6 +57,7 @@ object CategoryNames {
     const val READY = "Fridge ready meals & salad"
     const val FROZEN = "Frozen"
     const val CUPBOARD = "Cupboard"
+    const val SAUCES = "Sauces"
     const val SNACKS = "Snacks"
     const val DRINKS = "Drinks"
     const val OTHER = "Other"
@@ -71,7 +72,7 @@ private val keywordTable: Map<String, String> = buildMap {
             "lettuce, iceberg, spinach, kale, cucumber, pepper, courgette, aubergine, mushroom, leek, celery, parsnip, swede, turnip, " +
             "beetroot, radish, pea, sugar snap, mangetout, sweetcorn, corn on the cob, green bean, runner bean, broad bean, asparagus, " +
             "brussels sprout, sprout, beansprout, pak choi, bok choy, butternut squash, pumpkin, ginger, chilli, chilly, herb, coriander, " +
-            "parsley, basil, mint, dill, chives, rocket, watercress, salad leaves, fruit, veg, vegetable")
+            "parsley, basil, mint, dill, chives, rocket, watercress, cress, mustard cress, salad leaves, fruit, veg, vegetable")
         add(MEAT_FISH, "chicken, chicken breast, chicken thigh, drumstick, beef, pork, lamb, mince, minced beef, steak, bacon, ham, gammon, " +
             "sausage, chipolata, turkey, duck, venison, chorizo, salami, pepperoni, prosciutto, burger, meatball, liver, salmon, cod, " +
             "haddock, prawn, mackerel, trout, sea bass, kipper, fish, fillet, smoked salmon")
@@ -86,9 +87,11 @@ private val keywordTable: Map<String, String> = buildMap {
             "pizza, frozen peas, ice")
         add(CUPBOARD, "rice, pasta, spaghetti, penne, fusilli, macaroni, tagliatelle, lasagne sheet, noodle, instant noodle, flour, sugar, salt, " +
             "oil, olive oil, vinegar, cereal, cornflakes, porridge, oat, granola, muesli, bean, baked bean, kidney bean, lentil, chickpea, " +
-            "tin, tinned, canned, tuna, sardine, soup, stock, stock cube, chicken stock, gravy, sauce, soy sauce, pasta sauce, ketchup, " +
-            "mayonnaise, mayo, mustard, jam, marmalade, honey, peanut butter, spread, coconut milk, chopped tomato, tomato puree, passata, " +
+            "tin, tinned, canned, tuna, sardine, soup, stock, stock cube, chicken stock, jam, marmalade, honey, peanut butter, spread, coconut milk, chopped tomato, tomato puree, passata, " +
             "couscous, quinoa, baking powder, yeast, stuffing, curry paste, spice, paprika, cumin, cinnamon, custard powder")
+        add(SAUCES, "sauce, ketchup, mayonnaise, mayo, mustard, gravy, gravy granules, brown sauce, soy sauce, pasta sauce, curry sauce, " +
+            "hot sauce, chilli sauce, sweet chilli sauce, sriracha, bbq sauce, barbecue sauce, dressing, salad dressing, salad cream, pesto, " +
+            "mint sauce, tartare sauce, worcestershire sauce, hoisin, aioli, relish, condiment")
         add(SNACKS, "crisp, chocolate, milk chocolate, dark chocolate, biscuit, cookie, sweet, popcorn, pretzel, nut, peanut, cashew, almond, " +
             "cracker, cereal bar, snack bar, snack, flapjack, rice cake, jelly baby, mint chocolate")
         add(DRINKS, "water, sparkling water, juice, orange juice, apple juice, squash, cola, lemonade, coffee, tea, tea bag, beer, lager, " +
@@ -101,6 +104,12 @@ private val keywords: List<Pair<List<String>, String>> =
     keywordTable.map { (k, v) -> FoodWords.tokens(k) to v }.sortedByDescending { it.first.size }
 
 private val frozenWords = setOf("frozen")
+
+/** Words that start what a food is packed in or served with. */
+private val packedInWords = setOf("in", "with")
+
+/** Kitchen things named after a food: no category ("Sauce pan", "Gravy boat"). */
+private val kitchenware = listOf("sauce pan", "saucepan", "sauce boat", "gravy boat")
 private val tinWords = setOf("tinned", "canned", "tin")
 
 /** Keywords without storage words, to ask "what food is this?" ("Frozen peas" → peas, "Tinned tomatoes" → tomatoes). */
@@ -117,10 +126,16 @@ fun suggestCategory(name: String, useModifiers: Boolean = true): String? {
     if (tokens.isEmpty()) return null
     if (useModifiers && tokens.any { it in frozenWords }) return CategoryNames.FROZEN
     if (useModifiers && tokens.any { it in tinWords }) return CategoryNames.CUPBOARD
+    if (kitchenware.any { FoodWords.contains(tokens, it) }) return null
+    val table = if (useModifiers) keywords else plainKeywords
+    // "Baked beans in tomato sauce", "Cod with parsley sauce": what comes after "in"/"with" is what it's in or with.
+    val cut = tokens.indexOfFirst { it in packedInWords }.takeIf { it > 0 }
+    val limit = cut?.takeIf { c -> table.any { (phrase, _) -> FoodWords.endOf(tokens.take(c), phrase) >= 0 } } ?: tokens.size
+    val head = tokens.take(limit)
     var best: Pair<Int, Int>? = null // (end index, phrase length)
     var bestCategory: String? = null
-    for ((phrase, category) in if (useModifiers) keywords else plainKeywords) {
-        val end = FoodWords.endOf(tokens, phrase)
+    for ((phrase, category) in table) {
+        val end = FoodWords.endOf(head, phrase)
         if (end < 0) continue
         val score = end to phrase.size
         val b = best
