@@ -37,7 +37,19 @@ object ReceiptText {
 
     // ---------- Reading one photo ----------
 
-    /** Every item line in one photo, in order, duplicates not yet merged. */
+    /**
+     * Every item line in one photo, read row by row from where the words are ([ReceiptRows]).
+     * The plain text is the fallback: when there's no position data, or the rows give no items.
+     */
+    fun read(layout: TextLayout): List<ReceiptItem> {
+        if (layout.pieces.isNotEmpty()) {
+            val byRow = read(ReceiptRows.rows(layout.pieces).joinToString("\n"))
+            if (byRow.isNotEmpty()) return byRow
+        }
+        return read(layout.text)
+    }
+
+    /** Every item line in one photo's text, in order, duplicates not yet merged. */
     fun read(text: String): List<ReceiptItem> {
         val lines = text.lines().map(::normalise).filter { it.isNotEmpty() }
         val shop = ReceiptShops.detect(lines.takeWhile { !hasPrice(it) }.take(12))
@@ -413,8 +425,14 @@ object ReceiptText {
         /** A total or payment line. */
         fun stop(line: String): Boolean {
             val words = ReceiptShops.words(latinOnly(line).first).split(' ').filter { it.isNotEmpty() } // "合计 TOTAL"
-            val start = stops.filter { sw -> words.size >= sw.size && words.subList(0, sw.size) == sw }.maxByOrNull { it.size } ?: return false
-            return words.drop(start.size).none { w -> w.any(Char::isLetter) && w !in paymentWords }
+            fun payOnly(ws: List<String>) = ws.none { w -> w.any(Char::isLetter) && w !in paymentWords }
+            // At the start, or after only payment words and numbers ("Items 4  Total £2.64" on a checkout screen's one row).
+            for (k in words.indices) {
+                if (k > 0 && !payOnly(words.subList(0, k))) return false
+                val start = stops.filter { sw -> words.size - k >= sw.size && words.subList(k, k + sw.size) == sw }.maxByOrNull { it.size } ?: continue
+                if (payOnly(words.drop(k + start.size))) return true
+            }
+            return false
         }
 
         /** Never an item: header or footer text, discounts, loyalty, VAT, dates, addresses, phone numbers. */

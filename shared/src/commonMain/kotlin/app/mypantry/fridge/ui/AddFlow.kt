@@ -461,6 +461,7 @@ private fun ReviewLines(
                 }
             }
             OutlinedButton(onClick = onAddLine, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("+ Add a missing line") }
+            if (lines.any { it.receiptRaw != null }) LocalReceiptExtras.current?.Tool() // debug builds only
         }
         undoBar() // above Confirm, never over a line
         Surface(tonalElevation = 2.dp) {
