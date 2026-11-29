@@ -53,7 +53,7 @@ import app.mypantry.fridge.db.Category
 import app.mypantry.fridge.domain.formatQty
 import app.mypantry.fridge.domain.text
 import app.mypantry.fridge.domain.UseByEdit
-import app.mypantry.fridge.domain.shortLabel
+import app.mypantry.fridge.domain.dateLine
 import app.mypantry.fridge.domain.FieldLimits
 import app.mypantry.fridge.domain.suggestCategory
 import app.mypantry.fridge.domain.suggestFromPhotoText
@@ -198,11 +198,7 @@ fun EditSheet(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val date = useBy.effective(addedOn)
                 Text(
-                    when {
-                        date == null -> "No use-by date"
-                        useBy.date != null -> "Use by ${date.shortLabel()} (before it was added)"
-                        else -> "Use by ${date.shortLabel()}"
-                    },
+                    useBy.dateLine(addedOn), // an estimate, never "Use by <date>"
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )

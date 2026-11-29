@@ -23,7 +23,7 @@ class QaGapTest {
     }
 
     @Test fun useByLabelBoundaries() {
-        assertEquals("Past use-by", useByLabel(-1))
+        assertEquals("Past its date", useByLabel(-1))
         assertEquals("Use today", useByLabel(0))
         assertEquals("Tomorrow", useByLabel(1))
         assertEquals("2 days", useByLabel(2))

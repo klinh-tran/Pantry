@@ -34,6 +34,21 @@ private val groups = listOf(
 /** Words that mean "no suggestion" wherever they appear: frozen, tins, jars and dried food. */
 private val preserved = listOf("frozen", "freezer", "ice cream", "tin", "tinned", "can", "canned", "jar", "jarred", "dried", "dry", "powder", "uht")
 
+/**
+ * Prepared and mixed foods: no suggestion, whatever vegetable is in the name ("Beetroot hummus",
+ * "Carrot cake", "Houmous with roasted red pepper"). They come with a printed date, and an opened
+ * dip or a fresh cake keeps far less than the raw vegetable. Leftovers and cooked food still get 2 days.
+ */
+private val prepared = listOf(
+    "hummus", "houmous", "humous", "tzatziki", "salsa", "guacamole", "pesto", "dip", "spread", "sauce", "dressing",
+    "mayonnaise", "mayo", "chutney", "relish", "pickle", "jam", "soup", "stew", "curry", "casserole", "risotto", "lasagne",
+    "cake", "cheesecake", "muffin", "pie", "quiche", "tart", "pasty", "sausage roll", "pizza", "sandwich", "wrap", "sushi",
+    "ready meal", "meal", "pot", "coleslaw", "slaw", "juice", "smoothie", "falafel",
+)
+
+/** Not fresh produce, though a word in them is: spices and drinks named after a vegetable. */
+private val notProduce = listOf("black pepper", "white pepper", "ground pepper", "peppercorn", "dr pepper")
+
 /** Food that keeps (no suggestion unless it is leftovers): potatoes, onions, apples, eggs, dry goods. */
 private val keeps = listOf("potato", "onion", "shallot", "garlic", "apple", "egg", "pasta", "rice", "noodle", "flour", "sugar", "cereal", "oat", "lentil")
 
@@ -43,7 +58,7 @@ private fun Group.matches(tokens: List<String>) = phrases.any { FoodWords.contai
 private val neverCategories = setOf(CategoryNames.FROZEN, CategoryNames.CUPBOARD, CategoryNames.SNACKS, CategoryNames.DRINKS)
 
 /**
- * The suggestion for an item, or null: frozen items and the never-list get none. [category] is the
+ * The suggestion for an item, or null: frozen items, prepared foods and the never-list get none. [category] is the
  * category's name (null if unknown). Meat & fish not matched by a word still gets 2 days, check the label.
  */
 fun useWithin(category: String?, name: String, variant: String = ""): UseWithin? {
@@ -51,7 +66,9 @@ fun useWithin(category: String?, name: String, variant: String = ""): UseWithin?
     val tokens = FoodWords.tokens("$name $variant")
     if (tokens.isEmpty()) return null
     if (preserved.any { FoodWords.contains(tokens, it) }) return null
+    if (notProduce.any { FoodWords.contains(tokens, it) }) return null
     if (leftovers.matches(tokens)) return UseWithin(leftovers.days, leftovers.checkLabel)
+    if (prepared.any { FoodWords.contains(tokens, it) }) return null
     if (keeps.any { FoodWords.contains(tokens, it) }) return null
     groups.firstOrNull { it.matches(tokens) }?.let { return UseWithin(it.days, it.checkLabel) }
     return if (category == CategoryNames.MEAT_FISH) UseWithin(2, checkLabel = true) else null
