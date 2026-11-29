@@ -1,7 +1,7 @@
 package app.mypantry.fridge.domain
 
 /** The line icon of a built-in category. */
-enum class CategoryIcon { Carrot, Meat, Milk, Bread, Salad, IceCube, Boxes, Cookie, Cup, Dots }
+enum class CategoryIcon { Carrot, Meat, Milk, Bread, Salad, Snowflake, Boxes, Cookie, Cup, Dots }
 
 private val builtInIcons: Map<String, CategoryIcon> = mapOf(
     CategoryNames.FRUIT_VEG to CategoryIcon.Carrot,
@@ -9,7 +9,7 @@ private val builtInIcons: Map<String, CategoryIcon> = mapOf(
     CategoryNames.DAIRY to CategoryIcon.Milk,
     CategoryNames.BAKERY to CategoryIcon.Bread,
     CategoryNames.READY to CategoryIcon.Salad,
-    CategoryNames.FROZEN to CategoryIcon.IceCube,
+    CategoryNames.FROZEN to CategoryIcon.Snowflake,
     CategoryNames.CUPBOARD to CategoryIcon.Boxes,
     CategoryNames.SNACKS to CategoryIcon.Cookie,
     CategoryNames.DRINKS to CategoryIcon.Cup,

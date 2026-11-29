@@ -122,19 +122,18 @@ object LineIcons {
         }
     }
 
-    /** Frozen: an ice cube (a snowflake would look like the Christmas theme's falling snow). */
-    val IceCube: ImageVector by lazy {
-        icon("IceCube") {
-            line {
-                moveTo(6.5f, 8.5f); lineTo(13.5f, 8.5f); quadTo(16f, 8.5f, 16f, 11f); lineTo(16f, 17.5f); quadTo(16f, 20f, 13.5f, 20f)
-                lineTo(6.5f, 20f); quadTo(4f, 20f, 4f, 17.5f); lineTo(4f, 11f); quadTo(4f, 8.5f, 6.5f, 8.5f); close()
-            }
-            line {
-                moveTo(5.2f, 9f); lineTo(8.8f, 5f); quadTo(9.6f, 4f, 11f, 4f); lineTo(17.5f, 4f); quadTo(20f, 4f, 20f, 6.5f)
-                lineTo(20f, 13f); quadTo(20f, 14.3f, 19f, 15.2f); lineTo(16f, 18.2f)
-            }
-            line { moveTo(15.2f, 9.2f); lineTo(19.2f, 4.8f) }
-            line { moveTo(7f, 16f); lineTo(7f, 12.2f); quadTo(7f, 11.5f, 7.7f, 11.5f); lineTo(9.5f, 11.5f) }
+    /** Frozen: a thin-line snowflake (six arms, a small chevron on each). */
+    val Snowflake: ImageVector by lazy {
+        icon("Snowflake") {
+            line { moveTo(12f, 3f); lineTo(12f, 21f) }
+            line { moveTo(4.21f, 7.5f); lineTo(19.79f, 16.5f) }
+            line { moveTo(4.21f, 16.5f); lineTo(19.79f, 7.5f) }
+            line { moveTo(13.9f, 6.4f); lineTo(12f, 4.6f); lineTo(10.1f, 6.4f) }
+            line { moveTo(8.1f, 7.55f); lineTo(5.59f, 8.3f); lineTo(6.2f, 10.85f) }
+            line { moveTo(6.2f, 13.15f); lineTo(5.59f, 15.7f); lineTo(8.1f, 16.45f) }
+            line { moveTo(10.1f, 17.6f); lineTo(12f, 19.4f); lineTo(13.9f, 17.6f) }
+            line { moveTo(15.9f, 16.45f); lineTo(18.41f, 15.7f); lineTo(17.8f, 13.15f) }
+            line { moveTo(17.8f, 10.85f); lineTo(18.41f, 8.3f); lineTo(15.9f, 7.55f) }
         }
     }
 
@@ -179,7 +178,7 @@ object LineIcons {
         CategoryIcon.Milk -> Milk
         CategoryIcon.Bread -> Bread
         CategoryIcon.Salad -> Salad
-        CategoryIcon.IceCube -> IceCube
+        CategoryIcon.Snowflake -> Snowflake
         CategoryIcon.Boxes -> Boxes
         CategoryIcon.Cookie -> Cookie
         CategoryIcon.Cup -> Cup

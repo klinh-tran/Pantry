@@ -11,7 +11,7 @@ class CategoryIconsTest {
         assertEquals(
             listOf(
                 CategoryIcon.Carrot, CategoryIcon.Meat, CategoryIcon.Milk, CategoryIcon.Bread, CategoryIcon.Salad,
-                CategoryIcon.IceCube, CategoryIcon.Boxes, CategoryIcon.Cookie, CategoryIcon.Cup, CategoryIcon.Dots,
+                CategoryIcon.Snowflake, CategoryIcon.Boxes, CategoryIcon.Cookie, CategoryIcon.Cup, CategoryIcon.Dots,
             ),
             SeedCategories.map { categoryIconFor(it.name) },
         )
@@ -24,6 +24,7 @@ class CategoryIconsTest {
 
     @Test fun foundByNameNotByTheStoredEmoji() {
         assertEquals(CategoryIcon.Cup, categoryIconFor("  drinks ")) // spacing and case don't matter
+        assertEquals(CategoryIcon.Snowflake, categoryIconFor(CategoryNames.FROZEN)) // a drawn snowflake, not the stored 🧊
         // A category the user added (or a renamed one) has no icon: it keeps showing its stored emoji.
         assertNull(categoryIconFor("Baby food"))
         assertNull(categoryIconFor("🥦"))
