@@ -29,6 +29,36 @@ object LineIcons {
         }
     }
 
+    /** Pantry tab: a shopping basket. */
+    val Basket: ImageVector by lazy {
+        icon("Basket") {
+            line { moveTo(8f, 10f); lineTo(10.5f, 4.5f); moveTo(16f, 10f); lineTo(13.5f, 4.5f) }
+            line { moveTo(3f, 10f); lineTo(21f, 10f) }
+            line { moveTo(4.5f, 10f); lineTo(6f, 18.8f); quadTo(6.2f, 20f, 7.4f, 20f); lineTo(16.6f, 20f); quadTo(17.8f, 20f, 18f, 18.8f); lineTo(19.5f, 10f) }
+            line { moveTo(9.5f, 13.5f); lineTo(9.5f, 16.5f); moveTo(14.5f, 13.5f); lineTo(14.5f, 16.5f) }
+        }
+    }
+
+    /** Eat soon tab: a clock. */
+    val Clock: ImageVector by lazy {
+        icon("Clock") {
+            line { circle(12f, 12f, 9f) }
+            line { moveTo(12f, 7f); lineTo(12f, 12f); lineTo(15.5f, 14f) }
+        }
+    }
+
+    /** Ideas tab: a light bulb. */
+    val Bulb: ImageVector by lazy {
+        icon("Bulb") {
+            line {
+                moveTo(9f, 17f); quadTo(9f, 15f, 7.6f, 13.6f)
+                arcTo(6.2f, 6.2f, 0f, isMoreThanHalf = true, isPositiveArc = true, x1 = 16.4f, y1 = 13.6f)
+                quadTo(15f, 15f, 15f, 17f); close()
+            }
+            line { moveTo(9.5f, 20f); lineTo(14.5f, 20f) }
+        }
+    }
+
     val Trash: ImageVector by lazy {
         icon("Trash") {
             line { moveTo(4f, 7f); lineTo(20f, 7f) }

@@ -32,7 +32,9 @@ import app.mypantry.fridge.domain.autoTheme
 import app.mypantry.fridge.domain.eatSoonCount
 import app.mypantry.fridge.domain.moodFor
 import app.mypantry.fridge.ui.FallingEffects
+import app.mypantry.fridge.ui.LineIcons
 import app.mypantry.fridge.ui.Mascot
+import androidx.compose.ui.text.font.FontWeight
 import app.mypantry.fridge.ui.rememberReducedMotion
 import app.mypantry.fridge.ui.themeColorScheme
 import androidx.compose.foundation.background
@@ -67,7 +69,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 
 /** Sent with every network request (images now, Open Food Facts lookups in M6). */
 
-private val tabs = listOf("🧺" to "Pantry", "⏰" to "Eat soon", "💡" to "Ideas")
+private val tabs = listOf(LineIcons.Basket to "Pantry", LineIcons.Clock to "Eat soon", LineIcons.Bulb to "Ideas")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -163,8 +165,9 @@ fun App(container: AppContainer) {
                     tabs.forEachIndexed { i, (icon, label) ->
                         NavigationBarItem(
                             selected = tab == i, onClick = { tab = i },
-                            icon = { Text(icon, fontSize = iconTextSize(16.dp), modifier = Modifier.clearAndSetSemantics {}) },
-                            label = { Text(label) },
+                            // The pale pill behind the selected icon is the bar's own indicator; the label names the tab.
+                            icon = { androidx.compose.material3.Icon(icon, contentDescription = null) },
+                            label = { Text(label, fontWeight = if (tab == i) FontWeight.Medium else FontWeight.Normal) },
                         )
                     }
                 }
