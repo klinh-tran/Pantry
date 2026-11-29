@@ -159,7 +159,9 @@ private fun AboutCredits() {
             )
             Credit("Product images from Open Food Facts are under CC BY-SA. Thank you to all its contributors.")
             Credit("Barcode and text reading: Google ML Kit (ML Kit Terms of Service). It runs on the phone; ML Kit sends usage metrics to Google.")
-            Credit("Open-source libraries: Kotlin, Compose Multiplatform, AndroidX, CameraX, SQLDelight, Ktor, OkHttp, Okio, Coil, kotlinx (Apache License 2.0); SLF4J (MIT).")
+            Credit("Open-source libraries: Kotlin, Compose Multiplatform, AndroidX, CameraX, SQLDelight, Ktor, OkHttp, Okio, Coil, kotlinx and other Apache-2.0 libraries (Apache License 2.0); SLF4J (MIT); parts of CameraX (BSD).")
+            Credit("Google Play services libraries used by ML Kit: play-services-base, play-services-basement, play-services-tasks and odml:image (Android Software Development Kit License).")
+            Credit("The mascots and app icons are original artwork made for this project.")
             Credit("All rights reserved. Personal use only. Built with Claude Code.")
         }
     }
