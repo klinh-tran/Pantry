@@ -97,7 +97,7 @@ class BackupTest {
                 categories.all().map { Triple(it.name, it.emoji, it.sortOrder) },
                 prods.map { listOf(it.name, it.brand, it.variant, it.barcode, cats[it.categoryId], it.officialImageUrl) }.sortedBy { it.toString() },
                 stock.all().map {
-                    listOf(pname[it.productId], it.qty, it.unit, it.addedOn, it.useByDays, it.useByDate, it.note, it.userPhotoPath?.let { p -> photos.files[p]?.toList() }, it.showOwnPhoto)
+                    listOf(pname[it.productId], it.qty, it.unit, it.addedOn, it.useByDays, it.useByDate, it.note, it.userPhotoPath?.let { p -> photos.files[p]?.toList() }, it.showOwnPhoto, it.deletedAt)
                 }.sortedBy { it.toString() },
                 db.receiptAliasQueries.selectAll().executeAsList().map { it.rawText to pname[it.productId] },
                 db.settingQueries.selectAll().executeAsList().map { it.key to it.value_ },
@@ -321,6 +321,68 @@ class BackupTest {
         b.backup.import(b.parseOk(v2), ImportMode.Replace, now)
         assertTrue(b.stock.all().none { it.showOwnPhoto }) // older backups: Open Food Facts image
         assertEquals(4, b.stock.all().size)
+    }
+
+    // ---------- Recently deleted ----------
+
+    private val binnedAt = 1_790_000_000_000L // in the past, so import keeps it as is
+
+    @Test fun binItemsAndTheirDeletedTimeSurviveARoundTripAndMergingTwiceAddsNothing() {
+        val a = Phone().apply { fill() }
+        val bananas = a.stock.all().first { it.userPhotoPath != null }.id
+        assertTrue(a.stock.moveToBin(bananas, binnedAt))
+        val zip = a.backup.exportZip(now)
+        assertTrue("\"deletedAt\"" in JvmZipCodec.read(zip).getValue(DATA_ENTRY).decodeToString())
+
+        val b = Phone()
+        b.backup.import(b.parseOk(zip), ImportMode.Replace, now)
+        assertEquals(a.normalised(), b.normalised())
+        val binned = b.stock.all().single { it.deletedAt != null }
+        assertEquals(binnedAt, binned.deletedAt)
+        assertTrue(binned.userPhotoPath != null && b.photos.files.containsKey(binned.userPhotoPath)) // its photo comes too
+        assertEquals(3L, b.stock.liveCount())
+
+        b.backup.import(b.parseOk(zip), ImportMode.Merge, now)
+        assertEquals(a.normalised(), b.normalised()) // same lines, bin included: nothing added twice
+    }
+
+    @Test fun aBinLineAndTheSameLineInThePantryAreTwoLines() {
+        val a = Phone().apply { fill() }
+        val milk = a.stock.all().first { it.useByDays == 5L }
+        val zip = a.backup.exportZip(now)
+        val b = Phone()
+        b.backup.import(b.parseOk(zip), ImportMode.Replace, now)
+        b.stock.moveToBin(b.stock.all().first { it.useByDays == 5L }.id, binnedAt) // binned on this phone
+        b.backup.import(b.parseOk(zip), ImportMode.Merge, now) // the backup has it in the pantry
+        val lines = b.stock.all().filter { it.useByDays == milk.useByDays && it.qty == milk.qty }
+        assertEquals(listOf(null, binnedAt), lines.map { it.deletedAt }.sortedBy { it ?: 0 })
+    }
+
+    @Test fun aVersion3BackupWithoutDeletedTimesImportsEverythingIntoThePantry() {
+        val a = Phone().apply { fill() }
+        val v3 = a.rezip(a.backup.exportZip(now), { root ->
+            val rows = root["stock"]!!.jsonArray.map { JsonObject(it.jsonObject - "deletedAt") }
+            root.with("schemaVersion", JsonPrimitive(3)).with("stock", JsonArray(rows))
+        })
+        assertTrue("deletedAt" !in JvmZipCodec.read(v3).getValue(DATA_ENTRY).decodeToString())
+        val b = Phone()
+        b.backup.import(b.parseOk(v3), ImportMode.Replace, now)
+        assertEquals(a.normalised(), b.normalised())
+        assertTrue(b.stock.all().all { it.deletedAt == null })
+        assertEquals(4L, b.stock.liveCount())
+    }
+
+    @Test fun aDeletedTimeInTheFutureCountsFromNowAndANegativeOneIsDamaged() {
+        val a = Phone().apply { fill() }
+        val far = Long.MAX_VALUE / 2
+        val future = a.rezip(a.backup.exportZip(now), { it.editFirst("stock", "deletedAt", JsonPrimitive(far)) })
+        val b = Phone()
+        b.backup.import(b.parseOk(future), ImportMode.Replace, now)
+        val at = b.stock.all().single { it.deletedAt != null }.deletedAt!!
+        assertTrue(at <= System.currentTimeMillis()) // so it is still removed after 14 days
+
+        val negative = a.rezip(a.backup.exportZip(now), { it.editFirst("stock", "deletedAt", JsonPrimitive(-1)) })
+        assertTrue(b.backup.parse(negative) !is ParseResult.Ok)
     }
 
     @Test fun anOldBackupWithExifPhotosIsCleanedOnImport() {

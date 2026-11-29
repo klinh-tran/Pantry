@@ -77,7 +77,7 @@ class BackupService(
                 val ext = path.substringAfterLast('.', "jpg").lowercase().takeIf { it in setOf("jpg", "jpeg", "png", "webp") } ?: "jpg"
                 "${PHOTO_DIR}item-${s.id}.$ext".also { photos += it to path }
             }
-            StockRow(s.id, s.productId, s.qty, s.unit, s.addedOn.toString(), s.useByDays, s.useByDate?.toString(), entry, s.note, s.showOwnPhoto)
+            StockRow(s.id, s.productId, s.qty, s.unit, s.addedOn.toString(), s.useByDays, s.useByDate?.toString(), entry, s.note, s.showOwnPhoto, s.deletedAt)
         }
         val file = BackupFile(
             format = BACKUP_FORMAT, schemaVersion = schemaVersion, exportedOn = exportedOn,
@@ -223,6 +223,7 @@ class BackupService(
     private fun applyRows(c: BackupContents, mode: ImportMode, dryRun: Boolean, written: MutableList<String>): ImportSummary {
         val f = c.file
         var s = ImportSummary()
+        val nowMillis = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
         // Categories: same name (any case) is the same category; new ones go after the existing ones.
         val existingCats = db.categoryQueries.selectAll().executeAsList()
@@ -267,9 +268,11 @@ class BackupService(
             val pid = productIds.getValue(row.productId)
             val addedOn = LocalDate.parse(row.addedOn)
             val useByDate = row.useByDate?.let { LocalDate.parse(it) }
-            val key = listOf(pid, row.qty, row.unit, addedOn, row.useByDays, useByDate, row.note)
+            // A deleted time in the future (another phone's clock) counts from now, so it is still purged after 14 days.
+            val deletedAt = row.deletedAt?.coerceAtMost(nowMillis)
+            val key = listOf(pid, row.qty, row.unit, addedOn, row.useByDays, useByDate, row.note, deletedAt)
             if (mode == ImportMode.Merge) {
-                val same = db.stockItemQueries.countSame(pid, row.qty, row.unit, addedOn, row.useByDays, useByDate, row.note).executeAsOne()
+                val same = db.stockItemQueries.countSame(pid, row.qty, row.unit, addedOn, row.useByDays, useByDate, row.note, deletedAt).executeAsOne()
                 val free = same - (inserted[key] ?: 0) - (absorbed[key] ?: 0)
                 if (free > 0) {
                     absorbed[key] = (absorbed[key] ?: 0) + 1
@@ -282,7 +285,8 @@ class BackupService(
                 if (dryRun) "dry-run" else platform.photos.save(bytes, row.photo.substringAfterLast('.')).also { written += it }
             }
             if (photoPath != null) s = s.copy(photosAdded = s.photosAdded + 1)
-            stock.add(pid, addedOn, row.qty, row.unit, row.useByDays, useByDate, photoPath, row.note, row.showOwnPhoto)
+            val newId = stock.add(pid, addedOn, row.qty, row.unit, row.useByDays, useByDate, photoPath, row.note, row.showOwnPhoto)
+            if (deletedAt != null) stock.moveToBin(newId, deletedAt)
             inserted[key] = (inserted[key] ?: 0) + 1
             s = s.copy(stockAdded = s.stockAdded + 1)
         }
@@ -344,6 +348,7 @@ fun validateBackup(f: BackupFile): String? {
         if (s.productId !in productIds) return "an item's product is missing"
         if (!s.qty.isFinite() || s.qty < 0) return "an item has a negative or invalid quantity"
         if ((s.useByDays ?: 0) < 0) return "an item has negative use-by days"
+        if ((s.deletedAt ?: 0) < 0) return "an item has a bad deleted time"
         if (runCatching { LocalDate.parse(s.addedOn) }.isFailure) return "an item has a bad date"
         if (s.useByDate != null && runCatching { LocalDate.parse(s.useByDate) }.isFailure) return "an item has a bad use-by date"
         if (s.photo != null && !isSafePhotoEntry(s.photo)) return "an item has a bad photo name"

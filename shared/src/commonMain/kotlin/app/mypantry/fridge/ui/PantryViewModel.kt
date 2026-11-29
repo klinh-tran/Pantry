@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mypantry.fridge.data.AppContainer
 import app.mypantry.fridge.db.Category
+import app.mypantry.fridge.domain.UseWithin
+import app.mypantry.fridge.domain.useWithin
 import app.mypantry.fridge.domain.PantryEntry
 import app.mypantry.fridge.domain.FallingFx
 import app.mypantry.fridge.domain.PantryView
@@ -174,6 +176,42 @@ fun ItemForm.withSuggestedCategory(categories: List<Category>): ItemForm {
     return copy(categoryId = categories.idForName(suggestedCategoryName()) ?: categories.otherId(), categoryGuessed = true)
 }
 
+/** [ItemForm.suggested] mark: the use-by days are the "Usually best within" suggestion (re-suggested as the name changes). */
+const val SUGGESTED_USE_BY = "useBy"
+/** [ItemForm.suggested] mark: the user set, changed or cleared the use-by, so it is never suggested again. */
+const val USE_BY_CHOSEN = "useByChosen"
+
+/** The "Usually best within" suggestion for what the form describes now (its category and name), or null. */
+fun ItemForm.useWithinSuggestion(categories: List<Category>): UseWithin? =
+    useWithin(categories.firstOrNull { it.id == categoryId }?.name, name, variant)
+
+/** No use-by date or days of its own. */
+val ItemForm.hasNoUseBy: Boolean get() = useByDays == null && useByDate == null
+
+/**
+ * New items and review lines only: while the use-by is empty (or still the suggestion), fill in
+ * the suggested days, marked "Suggested", following the name and category. Anything entered wins
+ * and is never replaced, and an existing item is never changed here (its form offers "Use this").
+ */
+fun ItemForm.withSuggestedUseBy(categories: List<Category>): ItemForm {
+    if (stockId != null || USE_BY_CHOSEN in suggested) return this
+    val isSuggestion = SUGGESTED_USE_BY in suggested
+    if (!hasNoUseBy && !isSuggestion) return this // a date that came with it (or was typed) wins
+    val s = useWithinSuggestion(categories)
+    return when {
+        s != null -> copy(useByDays = s.days.toLong(), useByDate = null, suggested = suggested + SUGGESTED_USE_BY)
+        isSuggestion -> copy(useByDays = null, useByDate = null, suggested = suggested - SUGGESTED_USE_BY) // no longer fits
+        else -> this
+    }
+}
+
+/** The user set, changed or cleared the use-by: theirs from now on. */
+fun ItemForm.withChosenUseBy(u: UseByEdit): ItemForm = withUseBy(u).copy(suggested = suggested - SUGGESTED_USE_BY + USE_BY_CHOSEN)
+
+/** "Use this" on an item that has no use-by: the suggested days, counted from when it was added. */
+fun ItemForm.withUseThis(categories: List<Category>): ItemForm =
+    useWithinSuggestion(categories)?.let { withChosenUseBy(UseByEdit(it.days.toLong(), null)) } ?: this
+
 fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 
 const val POOF_MS = 380L
@@ -251,6 +289,20 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
     fun adjustQty(stockId: Long, delta: Double) = io { c.stock.adjustQty(stockId, delta); noteChanges() }
+
+    /** Sets an exact amount ("Used up?" → Cancel puts back what it was before the minus). */
+    fun setQty(stockId: Long, qty: Double) = io { c.stock.setQty(stockId, qty); noteChanges() }
+
+    /** "Delete" (swipe, or "Used up?" → Remove): to Recently deleted, with "Undo" for [UNDO_MS]. */
+    fun deleteToBin(stockId: Long) {
+        val name = entries.value.firstOrNull { it.stock.id == stockId }?.product?.name
+        viewModelScope.launch {
+            val moved = withContext(writer) {
+                c.stock.moveToBin(stockId, Clock.System.now().toEpochMilliseconds()).also { if (it) noteChanges() }
+            }
+            if (moved) offerUndo(null, stockId, if (name.isNullOrBlank()) "Moved 1 item to Recently deleted." else "Moved $name to Recently deleted.")
+        }
+    }
     private val _poofingId = MutableStateFlow<Long?>(null)
     /** The card currently playing its poof; it is deleted when the animation ends. */
     val poofingId: StateFlow<Long?> = _poofingId.asStateFlow()
@@ -330,17 +382,20 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
 
     // ---------- Undo ----------
 
-    /** The latest "Use up", undoable until its timer ends. Main thread only. */
-    private class PendingUndo(val ui: UndoUi, val used: UsedUp, var timer: Job? = null)
+    /** The latest "Use up" ([used]) or "Delete" ([binnedId]), undoable until its timer ends. Main thread only. */
+    private class PendingUndo(val ui: UndoUi, val used: UsedUp?, val binnedId: Long? = null, var timer: Job? = null)
     @kotlin.concurrent.Volatile private var pendingUndo: PendingUndo? = null
     private var undoSeq = 0L
     private val _undo = MutableStateFlow<UndoUi?>(null)
     /** The snackbar ("Used up Milk. Undo"), or null. */
     val undo: StateFlow<UndoUi?> = _undo.asStateFlow()
 
-    private fun offerUndo(used: UsedUp, name: String?) {
+    private fun offerUndo(used: UsedUp, name: String?) =
+        offerUndo(used, null, if (name.isNullOrBlank()) "Used up 1 item." else "Used up $name.")
+
+    private fun offerUndo(used: UsedUp?, binnedId: Long?, text: String) {
         pendingUndo?.let { finishUndo(it) } // one at a time: the previous one can't be undone any more
-        val p = PendingUndo(UndoUi(++undoSeq, if (name.isNullOrBlank()) "Used up 1 item." else "Used up $name."), used)
+        val p = PendingUndo(UndoUi(++undoSeq, text), used, binnedId)
         pendingUndo = p
         _undo.value = p.ui
         p.timer = viewModelScope.launch { delay(UNDO_MS); finishUndo(p) }
@@ -352,7 +407,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         pendingUndo = null
         p.timer?.cancel()
         if (_undo.value?.id == p.ui.id) _undo.value = null
-        val photo = p.used.line.userPhotoPath
+        val photo = p.used?.line?.userPhotoPath ?: return // a deleted item keeps its photo in the bin
         io { deletePhotoIfUnused(current(photo)) }
     }
 
@@ -362,11 +417,16 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         pendingUndo = null
         p.timer?.cancel()
         _undo.value = null
+        val used = p.used
+        if (used == null) { // "Delete": back from the bin
+            p.binnedId?.let { id -> io { if (c.stock.restore(id)) noteChanges() } }
+            return
+        }
         viewModelScope.launch(writer) {
             try {
-                c.stock.undoUseUp(p.used, c.settings, photoPath = current(p.used.line.userPhotoPath))
+                c.stock.undoUseUp(used, c.settings, photoPath = current(used.line.userPhotoPath))
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                deletePhotoIfUnused(current(p.used.line.userPhotoPath))
+                deletePhotoIfUnused(current(used.line.userPhotoPath))
                 cheer("Couldn't put it back. Add it again with + Add.")
             }
         }
@@ -449,7 +509,6 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     /** "Export without photos" after [BackupUi.PhotosTooBig]: the same file, data only. */
     fun exportWithoutPhotos() {
         val tooBig = _backup.value as? BackupUi.PhotosTooBig ?: return
-        _backup.value = BackupUi.Idle
         exportTo(tooBig.sink, withPhotos = false)
     }
 
@@ -463,7 +522,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                     is ParseResult.Failed -> BackupUi.Message(r.message, error = true)
                     is ParseResult.Ok -> BackupUi.Review(
                         r.contents, c.backup.preview(r.contents, ImportMode.Merge),
-                        currentItems = c.stock.all().size, currentProducts = c.products.search("").size,
+                        currentItems = c.stock.liveCount().toInt(), currentProducts = c.products.search("").size,
                     )
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -498,7 +557,6 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         val now = _backup.value
         if (now is BackupUi.Busy) return
         if (now is BackupUi.PhotosTooBig) io { now.sink.discard() } // nothing was saved: remove the empty file
-        _backup.value = BackupUi.Idle
     }
 
     /** null until the stored value has been read, so the Pantry tab never flashes the wrong layout. */
@@ -596,7 +654,45 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    // ---------- Clear all data ----------
+
+    /**
+     * Settings → Clear all data (after typing DELETE): items, the bin, products, aliases, settings,
+     * streak, lookup cache and every photo file. Anything waiting to be undone is dropped first.
+     */
+    fun clearAllData() {
+        pendingUndo?.timer?.cancel()
+        pendingUndo = null
+        _undo.value = null
+        _cheer.value = null
+        viewModelScope.launch(writer) {
+            val ok = runCatching { c.wipe.clearAll() }.isSuccess
+            cheer(if (ok) "All cleared. A fresh, empty pantry." else "Couldn't clear everything. Please try again.")
+        }
+    }
+
+    // ---------- Recently deleted ----------
+
+    /** The bin, newest first. */
+    val bin: StateFlow<List<PantryEntry>> =
+        c.stock.observeBin().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Restore: back in the pantry as it was. */
+    fun restoreFromBin(stockId: Long) = io { if (c.stock.restore(stockId)) noteChanges() }
+
+    /** Delete forever (after the bin screen's confirm); its photo file goes too if no other line uses it. */
+    fun deleteForever(stockId: Long) = io {
+        val photo = c.stock.deleteForever(stockId) ?: return@io
+        deletePhotoIfUnused(current(photo))
+    }
+
     init {
+        // Bin lines older than 14 days go when the app opens (there is no background worker), photos too.
+        io {
+            runCatching {
+                c.stock.purgeBin(Clock.System.now().toEpochMilliseconds()).forEach { deletePhotoIfUnused(current(it)) }
+            }
+        }
         // Photo files no line uses (a retake, a cancelled form) are tidied on launch. Recent ones
         // are kept: a form that hasn't been saved yet may still be using them.
         io {

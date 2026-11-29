@@ -13,7 +13,7 @@ class IdeasTest {
     private fun e(name: String, qty: Double = 1.0, useBy: LocalDate? = null, variant: String = ""): PantryEntry {
         val id = nextId++
         return PantryEntry(
-            StockItem(id, id, qty, null, today, null, useBy, null, "", false),
+            StockItem(id, id, qty, null, today, null, useBy, null, "", false, null),
             Product(id, name, "", variant, null, 1, null), "Cat", "🥫", 0,
         )
     }

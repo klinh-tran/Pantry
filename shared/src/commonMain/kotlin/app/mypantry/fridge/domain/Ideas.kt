@@ -53,9 +53,6 @@ val BuiltInRecipes: List<Recipe> = listOf(
     Recipe("Fajitas", "🌯", listOf(ing("wraps", "wrap", "tortilla"), ing("chicken or beef", "chicken", "beef", "steak", "halloumi"), ing("pepper"), ing("onion"))),
 )
 
-/** Same rule as the app's "eat soon": due within 2 days, including past due. */
-private fun PantryEntry.dueSoon(today: LocalDate) = (stock.daysLeft(today) ?: Int.MAX_VALUE) <= 2
-
 /** What food a word or item name is, ignoring frozen/tinned. */
 private fun foodKind(text: String): String? = suggestCategory(text, useModifiers = false)
 
@@ -86,7 +83,7 @@ fun mealIdeas(entries: List<PantryEntry>, today: LocalDate, recipes: List<Recipe
                 e.stock.id !in used && need.phrases.any { (phrase, wordKind) -> sameKind(kind, wordKind) && FoodWords.endOfForms(forms, phrase) >= 0 }
             }?.first
             if (hit == null) missing += need.label
-            else { used += hit.stock.id; have += HaveItem(need.label, hit.product.name, hit.dueSoon(today)) }
+            else { used += hit.stock.id; have += HaveItem(need.label, hit.product.name, hit.eatSoon(today)) }
         }
         MealIdea(r, have, missing).takeIf { have.isNotEmpty() && have.size * 2 >= r.needs.size }
     }.sortedWith(
