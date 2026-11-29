@@ -46,6 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
+/** Shown under the receipt screen's intro (and read by TalkBack as "Tip: …"). */
+const val RECEIPT_ONE_SOURCE_HINT = "Use the final receipt or the checkout screen, not both, or items will be counted twice."
+
 /**
  * Opens the system photo picker and copies the chosen picture into app-private storage
  * (no storage permission). Null where there's no picker yet (iOS).
@@ -97,6 +100,12 @@ fun ReceiptCapture(
             "Photograph the item lines of a paper receipt or the self-checkout screen. Long receipt? Take it in parts from " +
                 "top to bottom, overlapping a little. The words are read on your phone and the photos are deleted after reading.",
             color = cs.onSurfaceVariant,
+        )
+        // Both list the same things, so photographing both would count every item twice. Wraps at any font size.
+        Text(
+            "ⓘ $RECEIPT_ONE_SOURCE_HINT",
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Tip: $RECEIPT_ONE_SOURCE_HINT" },
         )
         (message ?: error)?.let {
             Surface(
