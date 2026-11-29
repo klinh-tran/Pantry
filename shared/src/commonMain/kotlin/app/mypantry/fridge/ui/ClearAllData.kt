@@ -35,17 +35,24 @@ import app.mypantry.fridge.data.clearAllConfirmed
 /** "Export first" inside the Clear all dialog. */
 enum class ExportFirst { None, Asked, Saving, Saved, Failed, Cancelled }
 
-/**
- * The next "Export first" state, from the backup state the view model shows and whether the save
- * picker came back with no file ([cancelled]).
+/*
+ * "Export first" moves on events, never by watching the backup state change (a quick save can go
+ * Busy -> Message in one frame, and two equal messages look like no change):
  */
-fun ExportFirst.next(backup: BackupUi, cancelled: Boolean): ExportFirst = when {
-    this == ExportFirst.Asked && cancelled -> ExportFirst.Cancelled
-    (this == ExportFirst.Asked || this == ExportFirst.Saving) && backup is BackupUi.Busy -> ExportFirst.Saving
-    this == ExportFirst.Saving && backup is BackupUi.Message -> if (backup.error) ExportFirst.Failed else ExportFirst.Saved
-    this == ExportFirst.Saving && backup is BackupUi.PhotosTooBig -> ExportFirst.Failed
-    else -> this
-}
+/** A file was chosen in the save picker. */
+fun ExportFirst.onFileChosen(): ExportFirst = if (this == ExportFirst.Asked) ExportFirst.Saving else this
+
+/** The save picker came back with no file. */
+fun ExportFirst.onCancelled(): ExportFirst = if (this == ExportFirst.Asked) ExportFirst.Cancelled else this
+
+/** An export finished; [backup] is its result. */
+fun ExportFirst.onFinished(backup: BackupUi): ExportFirst =
+    if (this != ExportFirst.Asked && this != ExportFirst.Saving) this
+    else when (backup) {
+        is BackupUi.Message -> if (backup.error) ExportFirst.Failed else ExportFirst.Saved
+        is BackupUi.PhotosTooBig -> ExportFirst.Failed
+        else -> this
+    }
 
 /** Delete only works once DELETE is typed, and never while a backup is still being chosen or saved. */
 fun clearAllDeleteEnabled(typed: String, exportFirst: ExportFirst): Boolean =
@@ -69,23 +76,29 @@ fun exportFirstText(state: ExportFirst, backup: BackupUi): String? = when (state
  * Settings, under Export/Import: "Clear all data". The dialog says what goes, offers "Export first",
  * and the Delete button only works once DELETE is typed. "Export first" clears what was typed: its
  * result (saved, failed or cancelled) shows at the top of the dialog, and DELETE must be typed again.
- * [exportCancels] goes up each time the save picker comes back with no file.
+ * The counters go up each time the save picker gets a file ([exportStarts]) or none ([exportCancels]),
+ * and each time an export finishes ([exportsDone], with [backup] its result).
  */
 @Composable
 fun ClearAllDataSection(
-    enabled: Boolean, backup: BackupUi, exportCancels: Int,
+    enabled: Boolean, backup: BackupUi, exportStarts: Int, exportCancels: Int, exportsDone: Int,
     onExportFirst: () -> Unit, onClear: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     var asking by rememberSaveable { mutableStateOf(false) }
     var typed by rememberSaveable { mutableStateOf("") }
     var exportName by rememberSaveable { mutableStateOf(ExportFirst.None.name) }
+    var seenStarts by rememberSaveable { mutableStateOf(exportStarts) }
     var seenCancels by rememberSaveable { mutableStateOf(exportCancels) }
+    var seenDone by rememberSaveable { mutableStateOf(exportsDone) }
     val exportFirst = ExportFirst.valueOf(exportName)
-    LaunchedEffect(backup, exportCancels, exportFirst) {
-        val next = exportFirst.next(backup, cancelled = exportCancels != seenCancels)
-        seenCancels = exportCancels
-        if (next != exportFirst) exportName = next.name
+    LaunchedEffect(exportStarts, exportCancels, exportsDone) {
+        var next = ExportFirst.valueOf(exportName)
+        if (exportStarts != seenStarts) next = next.onFileChosen()
+        if (exportsDone != seenDone) next = next.onFinished(backup)
+        if (exportCancels != seenCancels) next = next.onCancelled()
+        seenStarts = exportStarts; seenCancels = exportCancels; seenDone = exportsDone
+        exportName = next.name
     }
     OutlinedButton(
         onClick = { typed = ""; exportName = ExportFirst.None.name; asking = true }, enabled = enabled,
