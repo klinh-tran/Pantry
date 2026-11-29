@@ -175,7 +175,8 @@ actual fun CameraPreview(
 
     LaunchedEffect(shutter) {
         if (shutter == 0 || capture == null) return@LaunchedEffect
-        val file = photoStore(context).newFile()
+        // Receipts go to their own folder (deleted once read), item photos to the photos folder.
+        val file = (if (mode == CameraMode.Document) app.mypantry.fridge.data.backup.receiptStore(context) else photoStore(context)).newFile()
         val main = context.mainExecutor
         // Saved on a background thread, cleaned of EXIF (maker, model, time, location; orientation kept),
         // and only then handed to the screen.

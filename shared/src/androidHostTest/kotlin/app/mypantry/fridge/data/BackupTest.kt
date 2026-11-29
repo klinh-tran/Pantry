@@ -93,8 +93,11 @@ class BackupTest {
         val backup = BackupService(db, products, stock, settings, BackupPlatform(JvmZipCodec, photos, safety))
         fun cat(name: String) = categories.all().first { it.name == name }.id
 
-        /** Every table without ids, references by name, so two databases can be compared. */
-        fun normalised(): List<Any?> {
+        /**
+         * Every table without ids, references by name, so two databases can be compared. Saved receipt
+         * corrections are never exported, so comparing two phones after an export leaves them out ([aliases] false).
+         */
+        fun normalised(aliases: Boolean = true): List<Any?> {
             val cats = categories.all().associate { it.id to it.name }
             val prods = db.productQueries.selectAllProducts().executeAsList()
             val pname = prods.associate { it.id to "${it.name}|${it.brand}|${it.variant}" }
@@ -104,7 +107,7 @@ class BackupTest {
                 stock.all().map {
                     listOf(pname[it.productId], it.qty, it.unit, it.addedOn, it.useByDays, it.useByDate, it.note, it.userPhotoPath?.let { p -> photos.files[p]?.toList() }, it.showOwnPhoto, it.deletedAt, it.location, it.shelfOrder)
                 }.sortedBy { it.toString() },
-                db.receiptAliasQueries.selectAll().executeAsList().map { it.rawText to pname[it.productId] },
+                if (aliases) db.receiptAliasQueries.selectAll().executeAsList().map { it.rawText to pname[it.productId] } else "aliases left out",
                 db.settingQueries.selectAll().executeAsList().map { it.key to it.value_ },
             )
         }
@@ -193,7 +196,7 @@ class BackupTest {
 
         val b = Phone()
         b.backup.import(b.parseOk(zip), ImportMode.Replace, now)
-        assertEquals(a.normalised(), b.normalised())
+        assertEquals(a.normalised(aliases = false), b.normalised(aliases = false))
         assertEquals("12", b.settings.get(Streak.SAVED_KEY))
         assertEquals(Streak(4, today), Streak.fromStored(b.settings.get(Streak.KEY)))
         assertEquals(1, b.photos.files.size)
@@ -201,7 +204,7 @@ class BackupTest {
         // Merging into an empty phone gives the same result too.
         val c = Phone()
         c.backup.import(c.parseOk(zip), ImportMode.Merge, now)
-        assertEquals(a.normalised(), c.normalised())
+        assertEquals(a.normalised(aliases = false), c.normalised(aliases = false))
     }
 
     @Test fun exportContainsAllTablesAndVersion() {
@@ -355,7 +358,7 @@ class BackupTest {
         a.stock.add(pid, today, unit = "u".repeat(app.mypantry.fridge.domain.FieldLimits.UNIT), note = "n".repeat(app.mypantry.fridge.domain.FieldLimits.NOTE))
         val b = Phone()
         b.backup.import(b.parseOk(a.backup.exportZip(now)), ImportMode.Replace, now)
-        assertEquals(a.normalised(), b.normalised())
+        assertEquals(a.normalised(aliases = false), b.normalised(aliases = false))
     }
 
     @Test fun repositoriesRejectWhatABackupWouldReject() {
@@ -393,7 +396,7 @@ class BackupTest {
         val v1 = a.rezip(a.backup.exportZip(now), { it.with("schemaVersion", JsonPrimitive(1)) })
         val b = Phone()
         b.backup.import(b.parseOk(v1), ImportMode.Replace, now)
-        assertEquals(a.normalised(), b.normalised())
+        assertEquals(a.normalised(aliases = false), b.normalised(aliases = false))
     }
 
     @Test fun photoSourceChoiceSurvivesARoundTrip() {
@@ -429,14 +432,14 @@ class BackupTest {
 
         val b = Phone()
         b.backup.import(b.parseOk(zip), ImportMode.Replace, now)
-        assertEquals(a.normalised(), b.normalised())
+        assertEquals(a.normalised(aliases = false), b.normalised(aliases = false))
         val binned = b.stock.all().single { it.deletedAt != null }
         assertEquals(binnedAt, binned.deletedAt)
         assertTrue(binned.userPhotoPath != null && b.photos.files.containsKey(binned.userPhotoPath)) // its photo comes too
         assertEquals(3L, b.stock.liveCount())
 
         b.backup.import(b.parseOk(zip), ImportMode.Merge, now)
-        assertEquals(a.normalised(), b.normalised()) // same lines, bin included: nothing added twice
+        assertEquals(a.normalised(aliases = false), b.normalised(aliases = false)) // same lines, bin included: nothing added twice
     }
 
     @Test fun aBinLineAndTheSameLineInThePantryAreTwoLines() {
@@ -460,7 +463,7 @@ class BackupTest {
         assertTrue("deletedAt" !in JvmZipCodec.read(v3).getValue(DATA_ENTRY).decodeToString())
         val b = Phone()
         b.backup.import(b.parseOk(v3), ImportMode.Replace, now)
-        assertEquals(a.normalised(), b.normalised())
+        assertEquals(a.normalised(aliases = false), b.normalised(aliases = false))
         assertTrue(b.stock.all().all { it.deletedAt == null })
         assertEquals(4L, b.stock.liveCount())
     }
@@ -536,7 +539,7 @@ class BackupTest {
         b.backup.import(b.parseOk(zip), ImportMode.Replace, now)
         assertEquals(a.stock.all().size, b.stock.all().size)
         assertTrue(b.stock.all().all { it.userPhotoPath == null })
-        assertEquals(a.normalised().drop(3), b.normalised().drop(3)) // aliases and settings too
+        assertEquals(a.normalised(aliases = false).drop(3), b.normalised(aliases = false).drop(3)) // settings too
     }
 
     @Test fun replaceAllIsNeverBlockedByTheSizeOfThePhotosOnThePhone() {
@@ -633,7 +636,7 @@ class BackupTest {
         val safety = assertNotNull(phone.safety.saved)
         val restored = Phone()
         restored.backup.import(restored.parseOk(safety), ImportMode.Replace, now)
-        assertEquals(before, restored.normalised())
+        assertEquals(phone.normalised(aliases = false), restored.normalised(aliases = false)) // corrections stay on the phone
     }
 
     @Test fun replaceDoesNothingIfSafetyCopyFails() {
@@ -678,7 +681,7 @@ class BackupTest {
 
         val b = Phone()
         b.backup.import(b.parseOk(a.backup.exportZip(now)), ImportMode.Replace, now)
-        assertEquals(a.normalised(), b.normalised()) // locations, shelf orders and homes included
+        assertEquals(a.normalised(aliases = false), b.normalised(aliases = false)) // locations, shelf orders and homes included
         assertEquals("fridge", b.db.productQueries.selectAllProducts().executeAsList().first { it.name == "Semi-skimmed milk" }.home)
     }
 
@@ -698,7 +701,7 @@ class BackupTest {
         assertTrue(b.db.productQueries.selectAllProducts().executeAsList().all { it.home == null })
         // Everything else still matches the original.
         assertEquals(a.normalised()[0], b.normalised()[0])
-        assertEquals(a.normalised().drop(3), b.normalised().drop(3))
+        assertEquals(a.normalised(aliases = false).drop(3), b.normalised(aliases = false).drop(3))
     }
 
     // Two kinds of "version 4" file exist: v1.1.0 (the bin, no room fields) and the early Room mode
@@ -728,7 +731,7 @@ class BackupTest {
         })
         val b = Phone()
         b.backup.import(b.parseOk(early), ImportMode.Replace, now)
-        assertEquals(a.normalised(), b.normalised()) // places and homes exactly, nothing binned
+        assertEquals(a.normalised(aliases = false), b.normalised(aliases = false)) // places and homes exactly, nothing binned
         assertTrue(b.stock.all().all { it.deletedAt == null })
     }
 
@@ -804,5 +807,55 @@ class BackupTest {
         val before = phone.normalised()
         assertIs<ParseResult.Failed>(phone.backup.parse(bad))
         assertEquals(before, phone.normalised())
+    }
+
+    // ---------- Receipts: nothing read from a receipt leaves the phone ----------
+
+    private fun dataJson(zip: ByteArray) = JvmZipCodec.read(zip).getValue(DATA_ENTRY).decodeToString()
+
+    @Test fun exportsNeverContainSavedReceiptCorrectionsButKeepTheField() {
+        val a = Phone().apply { fill(); products.learnAlias("ZRB CRNCH BR", products.insert("Zorbo crunch bar", cat("Snacks"))) }
+        val json = dataJson(a.backup.exportZip(now))
+        val root = Json.parseToJsonElement(json).jsonObject
+        assertEquals(JsonArray(emptyList()), root["aliases"]) // still there, empty: every version reads the file
+        assertEquals(PantryDatabase.Schema.version.toString(), root["schemaVersion"].toString()) // format version unchanged
+        listOf("zrb crnch", "nissin cup ndl").forEach { assertTrue(it !in json.lowercase(), it) }
+        assertEquals(2, a.db.receiptAliasQueries.selectAll().executeAsList().size) // still learned on this phone
+        // Without photos too.
+        assertTrue("zrb crnch" !in dataJson(a.backup.exportZip(now, withPhotos = false)).lowercase())
+    }
+
+    @Test fun theSafetyCopyNeverContainsSavedReceiptCorrections() {
+        val phone = Phone().apply { fill() }
+        phone.backup.import(phone.parseOk(Phone().backup.exportZip(now)), ImportMode.Replace, now)
+        val json = dataJson(assertNotNull(phone.safety.saved))
+        assertEquals(JsonArray(emptyList()), Json.parseToJsonElement(json).jsonObject["aliases"])
+        assertTrue("nissin cup ndl" !in json.lowercase())
+    }
+
+    @Test fun exportsOnlyCarryPhotosThatItemsUseNeverAStrayReceiptPicture() {
+        val a = Phone().apply { fill() }
+        a.photos.files["/photos/receipt-left-behind.jpg"] = byteArrayOf(7, 7, 7) // e.g. one from before receipts had their own folder
+        for (zip in listOf(a.backup.exportZip(now), run { a.backup.import(a.parseOk(Phone().backup.exportZip(now)), ImportMode.Replace, now); a.safety.saved!! })) {
+            val photos = JvmZipCodec.read(zip).filterKeys { it.startsWith("photos/") }
+            assertEquals(1, photos.size) // only the bananas' own photo
+            assertTrue(photos.values.none { it.contentEquals(byteArrayOf(7, 7, 7)) })
+        }
+    }
+
+    @Test fun anOldBackupWithSavedReceiptCorrectionsStillImports() {
+        val a = Phone().apply { fill() }
+        val noodles = a.db.productQueries.selectAllProducts().executeAsList().first { it.name == "Instant noodles" }.id
+        // Made by a version that still exported corrections: same format, the aliases filled in.
+        val old = a.rezip(a.backup.exportZip(now), { root ->
+            root.with("aliases", Json.parseToJsonElement("""[{"rawText":"plnk ndl pot","productId":$noodles}]"""))
+        })
+        for (mode in ImportMode.entries) {
+            val b = Phone()
+            val (summary, _) = b.backup.import(b.parseOk(old), mode, now)
+            assertEquals(1, summary.aliasesAdded, "$mode")
+            val learned = b.products.productForAlias("PLNK NDL POT")
+            assertEquals("Instant noodles", b.db.productQueries.selectAllProducts().executeAsList().first { it.id == learned }.name, "$mode")
+        }
     }
 }
