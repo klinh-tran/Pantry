@@ -210,7 +210,7 @@ fun App(container: AppContainer) {
                                 onExportFirst = { pickers.export(vm.backupFileName()) },
                                 onClear = {
                                     vm.clearAllData()
-                                    editing = null; query = ""; tab = 0; showBin = false; showSettings = false // back to the empty pantry
+                                    editing = null; query = ""; tab = 0; roomFull = false; showBin = false; showSettings = false // back to the empty pantry
                                 },
                             )
                         },
@@ -223,12 +223,20 @@ fun App(container: AppContainer) {
                             }
                         }
                         val coachSeen by vm.roomCoachSeen.collectAsStateWithLifecycle()
-                        RoomScreen(
-                            entries, today, fullScreen = roomFull, onToggleFullScreen = { roomFull = !roomFull },
-                            onEdit = onEdit, onDelta = onDelta, onAdd = startAdding,
-                            onMove = { e, z, x, y -> vm.moveItem(e.stock.id, z, x, y) }, onPutAway = vm::putAway,
-                            coachSeen = coachSeen, onCoachDone = vm::dismissRoomCoach, onReset = vm::resetRoom,
-                        )
+                        val wipes by vm.wipes.collectAsStateWithLifecycle()
+                        // After "Clear all data" the room starts again as on first run (doors, sheets, coach card).
+                        androidx.compose.runtime.key(wipes) {
+                            RoomScreen(
+                                entries, today, fullScreen = roomFull, onToggleFullScreen = { roomFull = !roomFull },
+                                onEdit = onEdit, onDelta = onDelta, onAdd = startAdding,
+                                onMove = { e, z, x, y -> vm.moveItem(e.stock.id, z, x, y) }, onPutAway = vm::putAway,
+                                coachSeen = coachSeen, onCoachDone = vm::dismissRoomCoach, onReset = vm::resetRoom,
+                                // No poof on room tiles: "Use up" goes at once (with Undo).
+                                actions = app.mypantry.fridge.ui.RowActions(
+                                    motion = false, onUseUp = { vm.useUp(it.stock.id, animate = false) }, onDelete = { vm.deleteToBin(it.stock.id) },
+                                ),
+                            )
+                        }
                     }
                     tab == 0 -> PantryScreen(
                         entries, pantryView, today, query, { query = it }, onEdit, onDelta,
@@ -281,7 +289,8 @@ fun App(container: AppContainer) {
                 initial = form, categories = categories, saving = saving,
                 onDismiss = { editing = null },
                 onSave = { if (vm.save(it)) editing = null },
-                onUseUp = { vm.useUp(it, animate = motion); editing = null },
+                onUseUp = { vm.useUp(it, animate = motion && pantryView != PantryView.Room); editing = null },
+                onDelete = { vm.deleteToBin(it); editing = null },
                 readText = vm::readPhotoText,
                 // Kitchen room only: where it is now and "Move to…" (moves at once, with Undo).
                 place = if (pantryView == PantryView.Room) form.stockId?.let { id -> entries.firstOrNull { it.stock.id == id }?.roomZone() } else null,

@@ -73,6 +73,8 @@ fun EditSheet(
     /** Kitchen room: where the item is now and "Move to…" (moves at once, with Undo); null = not shown. */
     place: app.mypantry.fridge.domain.Zone? = null,
     onMoveTo: ((app.mypantry.fridge.domain.Zone) -> Unit)? = null,
+    /** "Delete" for an item you have: to Recently deleted (with Undo); null = not shown. */
+    onDelete: ((Long) -> Unit)? = null,
 ) {
     var camera by rememberSaveable { mutableStateOf(false) }
     var f by rememberSaveable(initial, stateSaver = ItemFormSaver) { mutableStateOf(initial) }
@@ -212,11 +214,11 @@ fun EditSheet(
                 if (date != null) TextButton(onClick = { f = f.withChosenUseBy(UseByEdit(null, null)) }) { Text("Clear") }
             }
             // "Usually best within": pre-filled on new items; an item you already have is never changed unless you tap "Use this".
-            val hint = form.useWithinSuggestion(categories)
+            val hint = form.useWithinSuggestion(categories, place)
             if (hint != null && (useBySuggested || (form.stockId != null && form.hasNoUseBy))) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(hint.text(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    if (!useBySuggested) TextButton(onClick = { f = f.withUseThis(categories) }) { Text("Use this") }
+                    if (!useBySuggested) TextButton(onClick = { f = f.withUseThis(categories, place) }) { Text("Use this") }
                 }
             }
 
@@ -232,6 +234,7 @@ fun EditSheet(
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 f.stockId?.let { id -> TextButton(onClick = { onUseUp(id) }) { Text("Use up") } }
+                f.stockId?.let { id -> onDelete?.let { del -> TextButton(onClick = { del(id) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } } }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Button(onClick = { onSave(form) }, enabled = form.canSave && !saving) { Text(saveLabel) }

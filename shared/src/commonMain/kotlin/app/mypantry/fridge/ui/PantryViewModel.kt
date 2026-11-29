@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mypantry.fridge.data.AppContainer
 import app.mypantry.fridge.db.Category
+import app.mypantry.fridge.domain.suggestedHome
 import app.mypantry.fridge.domain.UseWithin
 import app.mypantry.fridge.domain.useWithin
 import app.mypantry.fridge.domain.PantryEntry
@@ -185,9 +186,16 @@ const val SUGGESTED_USE_BY = "useBy"
 /** [ItemForm.suggested] mark: the user set, changed or cleared the use-by, so it is never suggested again. */
 const val USE_BY_CHOSEN = "useByChosen"
 
-/** The "Usually best within" suggestion for what the form describes now (its category and name), or null. */
-fun ItemForm.useWithinSuggestion(categories: List<Category>): UseWithin? =
-    useWithin(categories.firstOrNull { it.id == categoryId }?.name, name, variant)
+/**
+ * The "Usually best within" suggestion for what the form describes now (its category and name), or
+ * null. Room mode: none when the item is in the freezer ([zone]) or would be auto-placed there
+ * (its suggested home), since freezer food is frozen food.
+ */
+fun ItemForm.useWithinSuggestion(categories: List<Category>, zone: Zone? = null): UseWithin? {
+    val category = categories.firstOrNull { it.id == categoryId }?.name
+    if (zone == Zone.Freezer || suggestedHome(category, name, variant) == Zone.Freezer) return null
+    return useWithin(category, name, variant)
+}
 
 /** No use-by date or days of its own. */
 val ItemForm.hasNoUseBy: Boolean get() = useByDays == null && useByDate == null
@@ -213,8 +221,8 @@ fun ItemForm.withSuggestedUseBy(categories: List<Category>): ItemForm {
 fun ItemForm.withChosenUseBy(u: UseByEdit): ItemForm = withUseBy(u).copy(suggested = suggested - SUGGESTED_USE_BY + USE_BY_CHOSEN)
 
 /** "Use this" on an item that has no use-by: the suggested days, counted from when it was added. */
-fun ItemForm.withUseThis(categories: List<Category>): ItemForm =
-    useWithinSuggestion(categories)?.let { withChosenUseBy(UseByEdit(it.days.toLong(), null)) } ?: this
+fun ItemForm.withUseThis(categories: List<Category>, zone: Zone? = null): ItemForm =
+    useWithinSuggestion(categories, zone)?.let { withChosenUseBy(UseByEdit(it.days.toLong(), null)) } ?: this
 
 fun today(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 
@@ -765,6 +773,10 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
      * Settings → Clear all data (after typing DELETE): items, the bin, products, aliases, settings,
      * streak, lookup cache and every photo file. Anything waiting to be undone is dropped first.
      */
+    private val _wipes = MutableStateFlow(0)
+    /** Goes up after each "Clear all data", so screens holding their own state (the room's doors) start afresh. */
+    val wipes: StateFlow<Int> = _wipes.asStateFlow()
+
     fun clearAllData() {
         pendingUndo?.timer?.cancel()
         pendingUndo = null
@@ -772,6 +784,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         _cheer.value = null
         viewModelScope.launch(writer) {
             val ok = runCatching { c.wipe.clearAll() }.isSuccess
+            _wipes.value += 1
             cheer(if (ok) "All cleared. A fresh, empty pantry." else "Couldn't clear everything. Please try again.")
         }
     }

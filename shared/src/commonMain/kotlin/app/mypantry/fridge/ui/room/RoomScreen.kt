@@ -261,6 +261,8 @@ fun RoomScreen(
     onMove: (PantryEntry, Zone, Float?, Float?) -> Unit, onPutAway: () -> Unit,
     coachSeen: Boolean?, onCoachDone: () -> Unit, onReset: () -> Unit,
     modifier: Modifier = Modifier,
+    /** "Use up" and "Delete" for TalkBack on each tile (the item sheet has them as buttons). */
+    actions: app.mypantry.fridge.ui.RowActions? = null,
 ) {
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
@@ -315,6 +317,7 @@ fun RoomScreen(
                             animate = !reduced, drag = drag, hover = hover, scale = scale,
                             onEdit = onEdit, onMore = { sheetZone = it.stored }, onMove = onMove,
                             onPinch = { enter -> if (enter != fullScreen) onToggleFullScreen() },
+                            actions = actions,
                         )
                     }
                     // Controls at real size on top of the room: always 48 dp, whatever the room's scale.
@@ -375,6 +378,7 @@ private fun Room(
     drag: RoomDrag, hover: Zone?, scale: Float,
     onEdit: (PantryEntry) -> Unit, onMore: (Zone) -> Unit, onMove: (PantryEntry, Zone, Float?, Float?) -> Unit,
     onPinch: (Boolean) -> Unit,
+    actions: app.mypantry.fridge.ui.RowActions? = null,
 ) {
     // The gesture loop lives as long as the room; it reads the latest of these (a door opening mid-drag mustn't restart it).
     val now = rememberUpdatedState(RoomInput(layout, isOpen, onToggle, onEdit, onMore, onMove, onPinch))
@@ -397,7 +401,7 @@ private fun Room(
         }
         layout.tiles.forEach { t ->
             key(t.entry.stock.id) {
-                ItemTile(t, hiddenBehindDoor = t.zone in doorZones && !isOpen(t.zone), drag, animate, onEdit, onMove)
+                ItemTile(t, hiddenBehindDoor = t.zone in doorZones && !isOpen(t.zone), drag, animate, onEdit, onMove, actions)
             }
         }
         layout.overflows.forEach { o ->
@@ -695,6 +699,19 @@ internal fun roomPicture(e: PantryEntry, failed: Set<String>? = emptySet()): Roo
     return foodIconFor(e.product.name)?.let { RoomPicture.Icon(it) } ?: RoomPicture.Emoji(e.categoryEmoji)
 }
 
+/** A tile's TalkBack actions, besides double-tap to edit. */
+internal sealed interface TileAction {
+    data class MoveTo(val zone: Zone) : TileAction
+    data object UseUp : TileAction
+    data object Delete : TileAction
+}
+
+/** "Move to …" for every other zone, then (when [removable]) "Use up Milk" and "Delete Milk". */
+internal fun tileActionLabels(t: RoomTile, removable: Boolean = true): List<Pair<String, TileAction>> =
+    Zone.entries.filter { it != t.zone }.map { "Move to ${it.title}" to TileAction.MoveTo(it) } +
+        if (!removable) emptyList()
+        else listOf("Use up ${t.entry.product.name}" to TileAction.UseUp, "Delete ${t.entry.product.name}" to TileAction.Delete)
+
 /** What TalkBack says for a tile, e.g. "Milk, Cravendale, in Fridge, 2, eat soon". */
 internal fun tileDescription(t: RoomTile): String = buildList {
     add(t.entry.product.name)
@@ -706,12 +723,14 @@ internal fun tileDescription(t: RoomTile): String = buildList {
 
 /**
  * An item on a shelf. Its hit area is its whole slot (slots never overlap, RoomGeometry); taps and
- * drags are handled by the room. TalkBack: double tap edits, actions move it ("Move to Fridge"…).
+ * drags are handled by the room. TalkBack: double tap edits, actions move it ("Move to Fridge"…),
+ * use it up or delete it (to Recently deleted).
  */
 @Composable
 private fun ItemTile(
     t: RoomTile, hiddenBehindDoor: Boolean, drag: RoomDrag, animate: Boolean,
     onEdit: (PantryEntry) -> Unit, onMove: (PantryEntry, Zone, Float?, Float?) -> Unit,
+    actions: app.mypantry.fridge.ui.RowActions? = null,
 ) {
     val desc = tileDescription(t)
     val id = t.entry.stock.id
@@ -733,8 +752,15 @@ private fun ItemTile(
                     role = Role.Button
                     traversalIndex = RoomGeometry.traversal(t.zone, t.slot)
                     onClick("Edit") { onEdit(t.entry); true }
-                    customActions = Zone.entries.filter { it != t.zone }.map { z ->
-                        CustomAccessibilityAction("Move to ${z.title}") { onMove(t.entry, z, null, null); true }
+                    customActions = tileActionLabels(t, removable = actions != null).map { (label, what) ->
+                        CustomAccessibilityAction(label) {
+                            when (what) {
+                                is TileAction.MoveTo -> onMove(t.entry, what.zone, null, null)
+                                TileAction.UseUp -> actions?.onUseUp?.invoke(t.entry)
+                                TileAction.Delete -> actions?.onDelete?.invoke(t.entry)
+                            }
+                            true
+                        }
                     }
                 },
             ),
