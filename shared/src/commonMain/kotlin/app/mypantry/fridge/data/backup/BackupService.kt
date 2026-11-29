@@ -38,7 +38,10 @@ data class ImportSummary(
     val categoriesAdded: Int = 0,
     val productsAdded: Int = 0,
     val productsMatched: Int = 0,
+    /** Items put in the pantry. */
     val stockAdded: Int = 0,
+    /** Items that were in the backup's Recently deleted: they go straight to the bin, not the pantry. */
+    val stockBinned: Int = 0,
     val stockSkipped: Int = 0,
     val aliasesAdded: Int = 0,
     val settingsAdded: Int = 0,
@@ -48,7 +51,7 @@ data class ImportSummary(
 private val json = Json { prettyPrint = true; encodeDefaults = true }
 
 /** Settings about this phone, not the pantry: never exported. */
-internal val DEVICE_ONLY_SETTINGS = setOf(app.mypantry.fridge.data.PhotoShrink.DONE_KEY, app.mypantry.fridge.domain.ROOM_COACH_KEY) + app.mypantry.fridge.domain.BackupReminder.KEYS
+internal val DEVICE_ONLY_SETTINGS = setOf(app.mypantry.fridge.data.PhotoShrink.DONE_KEY, app.mypantry.fridge.data.TIDY_ALL_PHOTOS_KEY, app.mypantry.fridge.domain.ROOM_COACH_KEY) + app.mypantry.fridge.domain.BackupReminder.KEYS
 
 /** Exports and imports the whole database. Every import is one transaction: all or nothing. */
 class BackupService(
@@ -305,7 +308,7 @@ class BackupService(
             )
             if (deletedAt != null) stock.moveToBin(newId, deletedAt)
             inserted[key] = (inserted[key] ?: 0) + 1
-            s = s.copy(stockAdded = s.stockAdded + 1)
+            s = if (deletedAt != null) s.copy(stockBinned = s.stockBinned + 1) else s.copy(stockAdded = s.stockAdded + 1)
         }
 
         stock.placeUnplaced() // same transaction: restored items are never left without a place
@@ -346,6 +349,24 @@ class BackupService(
 /** A real calendar date in a sane range (years 1900–2200), so date sums can never overflow. */
 private fun plausibleDate(text: String): Boolean =
     runCatching { LocalDate.parse(text) }.getOrNull()?.let { it.year in 1900..2200 } ?: false
+
+/** "5 items", "1 item". */
+private fun items(n: Int) = "$n ${if (n == 1) "item" else "items"}"
+
+/** ", and 2 items moved to Recently deleted" when the backup had binned items, else "". */
+private fun binnedPart(s: ImportSummary) = if (s.stockBinned > 0) ", and ${items(s.stockBinned)} moved to Recently deleted" else ""
+
+/** The message after an import. Items from the backup's bin are counted apart: they aren't in the pantry. */
+fun importResultText(mode: ImportMode, s: ImportSummary, safetyCopy: String?): String = when (mode) {
+    ImportMode.Merge -> "Added ${items(s.stockAdded)}" + binnedPart(s) + (if (s.stockSkipped > 0) " (${s.stockSkipped} already here)" else "") + "."
+    ImportMode.Replace -> "Restored ${items(s.stockAdded)}" + binnedPart(s) + ". Your old data was saved to $safetyCopy."
+}
+
+/** The review screen's "Add to existing" summary. */
+fun mergePreviewText(m: ImportSummary): String =
+    "Adds ${items(m.stockAdded)}" + (if (m.stockBinned > 0) " (plus ${items(m.stockBinned)} to Recently deleted)" else "") +
+        " and ${m.productsAdded} new products." +
+        (if (m.stockSkipped > 0) " ${m.stockSkipped} items are already here and are skipped." else "")
 
 fun validateBackup(f: BackupFile): String? {
     if (f.format != BACKUP_FORMAT) return "unknown format"

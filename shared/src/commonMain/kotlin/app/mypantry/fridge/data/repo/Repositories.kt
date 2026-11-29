@@ -195,6 +195,12 @@ data class PutAwayResult(val snapshot: PlacesSnapshot, val moved: Int)
 
 data class UsedUp(val line: StockItem, val streakBefore: String?, val savedBefore: String?, val streak: Streak)
 
+/** A quantity change as stored: the amount before and after (never below 0). */
+data class QtyChange(val before: Double, val after: Double) {
+    /** The minus took it from above 0 to 0: ask "Used up?". */
+    val reachedZero: Boolean get() = before > 0 && after <= 0
+}
+
 class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContext = Dispatchers.IO) {
     private val q get() = db.stockItemQueries
 
@@ -332,6 +338,17 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
     /** Atomic +/- for the steppers: computed in SQL so fast taps can't be lost; never below zero. */
     fun adjustQty(id: Long, delta: Double) = q.adjustQty(delta, id)
 
+    /**
+     * [adjustQty] that says what the stored amount was before and after, read in the same
+     * transaction, so "Used up?" is decided on the real amount, never the one on screen (quick
+     * double taps). Null (nothing changed) if the line is gone or in the bin.
+     */
+    fun adjustQtyReporting(id: Long, delta: Double): QtyChange? = db.transactionWithResult {
+        val before = q.selectById(id).executeAsOneOrNull()?.takeIf { it.deletedAt == null }?.qty ?: return@transactionWithResult null
+        q.adjustQty(delta, id)
+        QtyChange(before, q.selectById(id).executeAsOne().qty)
+    }
+
     /** Stepper; never goes below zero. Removing the item is an explicit "Use up". */
     fun setQty(id: Long, qty: Double) = q.updateQty(qty.coerceAtLeast(0.0), id)
 
@@ -342,7 +359,8 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
      * changes) if the item was already gone, so a double tap can't bump the streak twice.
      */
     fun useUpWithStreak(id: Long, today: LocalDate, settings: SettingsRepo): Streak? = db.transactionWithResult {
-        if (q.selectById(id).executeAsOneOrNull() == null) return@transactionWithResult null
+        // Gone, or already in the bin (a stale tap): nothing happens, so there is nothing to undo either.
+        if (q.selectById(id).executeAsOneOrNull()?.takeIf { it.deletedAt == null } == null) return@transactionWithResult null
         q.delete(id)
         val next = Streak.fromStored(settings.get(Streak.KEY)).record(today)
         settings.put(Streak.KEY, next.stored)

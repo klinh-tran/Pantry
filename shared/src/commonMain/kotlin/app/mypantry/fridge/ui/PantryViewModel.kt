@@ -254,6 +254,9 @@ const val UNUSED_PHOTO_AGE_MS = 24L * 60 * 60 * 1000
 /** How long "Undo" is offered after "Use up". */
 const val UNDO_MS = MessageTimer.SHOW_MS
 
+/** "Used up?" for [stockId] ([name]), which had [before] before the minus took it to 0 (Cancel puts that back). */
+data class UsedUpAsk(val stockId: Long, val name: String, val before: Double)
+
 /** The undo snackbar; without [canUndo] it is just a message (same place, same time). */
 data class UndoUi(val id: Long, val text: String, val canUndo: Boolean = true)
 
@@ -315,7 +318,23 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
-    fun adjustQty(stockId: Long, delta: Double) = io { c.stock.adjustQty(stockId, delta); noteChanges() }
+    /**
+     * The stepper. When the minus takes the stored amount from above 0 to 0, "Used up?" is asked
+     * ([usedUpAsk]); decided on the amount in the database, so quick double taps can't skip it.
+     */
+    fun adjustQty(stockId: Long, delta: Double) {
+        val name = entries.value.firstOrNull { it.stock.id == stockId }?.product?.name.orEmpty()
+        viewModelScope.launch {
+            val change = withContext(writer) { c.stock.adjustQtyReporting(stockId, delta).also { if (it != null) noteChanges() } }
+            if (delta < 0 && change != null && change.reachedZero) _usedUpAsk.value = UsedUpAsk(stockId, name, change.before)
+        }
+    }
+
+    private val _usedUpAsk = MutableStateFlow<UsedUpAsk?>(null)
+    /** "Used up?" waiting for an answer, or null. */
+    val usedUpAsk: StateFlow<UsedUpAsk?> = _usedUpAsk.asStateFlow()
+    /** The question was answered (Remove, Keep at 0 or Cancel). */
+    fun closeUsedUpAsk() { _usedUpAsk.value = null }
 
     /** Sets an exact amount ("Used up?" → Cancel puts back what it was before the minus). */
     fun setQty(stockId: Long, qty: Double) = io { c.stock.setQty(stockId, qty); noteChanges() }
@@ -690,14 +709,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                 val (s, safety) = c.backup.import(review.contents, mode, nowIso())
                 if (s.photosAdded > 0) shrinkOldPhotos(force = true) // photos from older backups may be big
                 noteChanges()
-                val added = "${s.stockAdded} ${if (s.stockAdded == 1) "item" else "items"}"
-                BackupUi.Message(
-                    when (mode) {
-                        ImportMode.Merge -> "Added $added" + (if (s.stockSkipped > 0) " (${s.stockSkipped} already here)" else "") + "."
-                        ImportMode.Replace -> "Restored $added. Your old data was saved to $safety."
-                    },
-                    error = false,
-                )
+                BackupUi.Message(app.mypantry.fridge.data.backup.importResultText(mode, s, safety), error = false)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 BackupUi.Message(friendly(e), error = true)
             }
@@ -791,8 +803,11 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
      * Shrinks big photos saved before shrinking existed (once; again after a restore). The slow part
      * (decode, scale, encode) runs off the writer; each swap is one short step on it, so taps aren't held up.
      */
+    private var shrinkJob: Job? = null
+
     private fun shrinkOldPhotos(force: Boolean = false) {
-        viewModelScope.launch {
+        shrinkJob?.cancel()
+        shrinkJob = viewModelScope.launch {
             runCatching {
                 val pass = c.photoShrink
                 if (!force && withContext(writer) { pass.isDone() }) return@launch
@@ -816,15 +831,18 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     /** Goes up after each "Clear all data", so screens holding their own state (the room's doors) start afresh. */
     val wipes: StateFlow<Int> = _wipes.asStateFlow()
 
-    fun clearAllData() {
+    fun clearAllData(clearImageCache: () -> Unit = {}) {
         pendingUndo?.timer?.cancel()
         pendingUndo = null
         _undo.value = null
         _cheer.value = null
+        _usedUpAsk.value = null
+        shrinkJob?.cancel() // no smaller photo copy may land after the wipe
         viewModelScope.launch(writer) {
-            val ok = runCatching { c.wipe.clearAll() }.isSuccess
+            val left = runCatching { c.wipe.clearAll() }.getOrNull()
             _wipes.value += 1
-            cheer(if (ok) "All cleared. A fresh, empty pantry." else "Couldn't clear everything. Please try again.")
+            runCatching(clearImageCache) // product pictures cached from Open Food Facts
+            cheer(if (left != null) app.mypantry.fridge.data.clearAllResultText(left) else "Couldn't clear everything. Please try again.")
         }
     }
 
@@ -858,8 +876,11 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         io {
             runCatching {
                 val used = c.stock.photoPaths()
-                val cutoff = Clock.System.now().toEpochMilliseconds() - UNUSED_PHOTO_AGE_MS
-                c.photos.all().filter { it.path !in used && it.modifiedMillis < cutoff }.forEach { c.photos.delete(it.path) }
+                // After "Clear all data", every unused file goes, however new (no form survives a wipe).
+                val all = c.settings.get(app.mypantry.fridge.data.TIDY_ALL_PHOTOS_KEY) != null
+                val cutoff = if (all) Long.MAX_VALUE else Clock.System.now().toEpochMilliseconds() - UNUSED_PHOTO_AGE_MS
+                c.photos.all().filter { it.path !in used && it.modifiedMillis < cutoff }.forEach { runCatching { c.photos.delete(it.path) } }
+                if (all) c.settings.remove(app.mypantry.fridge.data.TIDY_ALL_PHOTOS_KEY)
             }
         }
         shrinkOldPhotos()

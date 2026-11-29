@@ -134,8 +134,7 @@ fun ImportReviewScreen(review: BackupUi.Review, onConfirm: (ImportMode) -> Unit,
                     val m = review.merge
                     ModeOption(
                         "Add to existing", mode == ImportMode.Merge,
-                        "Adds ${m.stockAdded} items and ${m.productsAdded} new products." +
-                            (if (m.stockSkipped > 0) " ${m.stockSkipped} items are already here and are skipped." else "") +
+                        app.mypantry.fridge.data.backup.mergePreviewText(m) +
                             " Products you already have get a missing barcode or image filled in from the backup." +
                             " Your settings stay as they are.",
                     ) { mode = ImportMode.Merge }

@@ -14,12 +14,15 @@ import app.mypantry.fridge.data.backup.asByteInput
 import app.mypantry.fridge.data.backup.asByteOutput
 
 @Composable
-actual fun rememberBackupPickers(onExportTo: (ByteSink) -> Unit, onImportFrom: (ByteSource) -> Unit): BackupPickers {
+actual fun rememberBackupPickers(
+    onExportTo: (ByteSink) -> Unit, onImportFrom: (ByteSource) -> Unit, onExportCancelled: () -> Unit,
+): BackupPickers {
     val resolver = LocalContext.current.contentResolver
     val exportTo by rememberUpdatedState(onExportTo)
+    val exportCancelled by rememberUpdatedState(onExportCancelled)
     val importFrom by rememberUpdatedState(onImportFrom)
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
+        if (uri == null) { exportCancelled(); return@rememberLauncherForActivityResult }
         exportTo(object : ByteSink {
             override fun open(): ByteOutput =
                 resolver.openOutputStream(uri, "wt")?.buffered()?.asByteOutput() ?: throw BackupException("Couldn't write to that file.")

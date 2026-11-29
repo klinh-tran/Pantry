@@ -32,6 +32,7 @@ class BinTest {
     private val categories = CategoryRepo(db).also { it.seedIfEmpty() }
     private val products = ProductRepo(db)
     private val stock = StockRepo(db)
+    private val settings = app.mypantry.fridge.data.repo.SettingsRepo(db)
     private val dairy = categories.all().first { it.name == "Dairy & eggs" }.id
     private val dir = Files.createTempDirectory("pantry-bin").toFile()
     @AfterTest fun cleanUp() { dir.deleteRecursively() }
@@ -92,6 +93,33 @@ class BinTest {
         assertEquals(setOf(edge, fresh), bin().map { it.stock.id }.toSet())
         assertEquals(kept, stock.byId(kept)!!.id) // pantry items are never purged, however old
         assertEquals(emptyList(), stock.purgeBin(now)) // running it again changes nothing
+    }
+
+    @Test fun aStaleUseUpOnABinnedItemDoesNothingAndLeavesNothingToUndo() {
+        val id = stock.add(products.insert("Milk", categories.all().first().id), today, qty = 2.0)
+        assertTrue(stock.moveToBin(id, now))
+        assertNull(stock.useUpWithUndo(id, today, settings)) // nothing used up, so no Undo is offered
+        assertEquals(listOf(id), runBlocking { stock.observeBin().first() }.map { it.stock.id }) // still in the bin
+        assertTrue(runBlocking { stock.observeEntries().first() }.isEmpty()) // never in the pantry
+        assertNull(settings.get(app.mypantry.fridge.domain.Streak.KEY)) // no streak for it
+        // The stepper can't change it either.
+        assertNull(stock.adjustQtyReporting(id, -1.0))
+        stock.setQty(id, 9.0)
+        assertEquals(2.0, stock.byId(id)!!.qty)
+    }
+
+    @Test fun usedUpIsDecidedOnTheStoredAmountSoDoubleTapsCantSkipIt() {
+        val id = stock.add(products.insert("Eggs", categories.all().first().id), today, qty = 2.0)
+        // Two quick taps: the screen may still show 2 both times, the database doesn't.
+        val first = stock.adjustQtyReporting(id, -1.0)!!
+        val second = stock.adjustQtyReporting(id, -1.0)!!
+        assertEquals(listOf(2.0, 1.0, false), listOf(first.before, first.after, first.reachedZero))
+        assertEquals(listOf(1.0, 0.0, true), listOf(second.before, second.after, second.reachedZero))
+        assertFalse(stock.adjustQtyReporting(id, -1.0)!!.reachedZero) // already at 0: not asked again
+        assertFalse(stock.adjustQtyReporting(id, 1.0)!!.reachedZero)
+        val half = stock.add(products.insert("Cheese", categories.all().first().id), today, qty = 0.5)
+        assertTrue(stock.adjustQtyReporting(half, -1.0)!!.reachedZero)
+        assertNull(stock.adjustQtyReporting(9_999, -1.0))
     }
 
     @Test fun theDowngradeGuardKnowsVersion5() {

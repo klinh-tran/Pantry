@@ -54,11 +54,14 @@ class ClearAllTest {
 
     @Test fun clearsEveryTableAndPhotoAndLeavesTheStartingCategories() {
         fill()
-        assertEquals(0, DataWipe(db, photos).clearAll())
+        var compacted = 0
+        assertEquals(0, DataWipe(db, photos) { compacted++ }.clearAll())
+        assertEquals(1, compacted) // VACUUM ran, after the data was gone
         assertTrue(stock.all().isEmpty()) // pantry and bin
         assertTrue(products.search("").isEmpty())
         assertTrue(db.receiptAliasQueries.selectAll().executeAsList().isEmpty())
-        assertTrue(db.settingQueries.selectAll().executeAsList().isEmpty())
+        // Only the device-only note for the next launch's photo tidy-up is left.
+        assertEquals(listOf(TIDY_ALL_PHOTOS_KEY), db.settingQueries.selectAll().executeAsList().map { it.key })
         assertEquals(0L, db.barcodeLookupQueries.count().executeAsOne())
         assertEquals(SeedCategories.map { it.name }, categories.all().sortedBy { it.sortOrder }.map { it.name })
         assertTrue(photos.files.isEmpty()) // stray files too
@@ -70,6 +73,22 @@ class ClearAllTest {
         assertEquals(1, DataWipe(db, photos).clearAll())
         assertEquals(setOf("/photos/a.jpg"), photos.files.keys) // the launch tidy-up removes it later (no item uses it)
         assertTrue(stock.all().isEmpty())
+    }
+
+    @Test fun theResultNeverSaysAllClearedWhenAPhotoIsLeft() {
+        assertEquals("All cleared. A fresh, empty pantry.", clearAllResultText(0))
+        for (n in listOf(1, 3)) {
+            assertFalse("All cleared" in clearAllResultText(n))
+            assertTrue("couldn't be deleted" in clearAllResultText(n) && "$n photo" in clearAllResultText(n))
+        }
+    }
+
+    @Test fun aRealVacuumRunsAfterTheWipe() {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { PantryDatabase.Schema.create(it) }
+        val db2 = createDatabase(driver)
+        CategoryRepo(db2).seedIfEmpty()
+        assertEquals(0, DataWipe(db2, Photos().also { it.files.clear() }) { driver.execute(null, "VACUUM", 0) }.clearAll())
+        assertEquals(SeedCategories.size, CategoryRepo(db2).all().size)
     }
 
     @Test fun onlyTheWordDeleteConfirms() {

@@ -25,7 +25,8 @@ class AppContainer(
     /** Makes smaller copies of big item photos (Android); none on other platforms yet. */
     photoShrinker: PhotoShrinker = PhotoShrinker.None,
 ) {
-    val db = createDatabase(driverFactory.create())
+    private val driver = driverFactory.create()
+    val db = createDatabase(driver)
     val categories = CategoryRepo(db)
     val products = ProductRepo(db)
     val stock = StockRepo(db)
@@ -36,7 +37,9 @@ class AppContainer(
     /** One-time shrink of big photos saved before shrinking existed (and after a restore). */
     val photoShrink = PhotoShrinkPass(stock, settings, photos, photoShrinker)
     /** "Clear all data" (Settings). */
-    val wipe = DataWipe(db, photos)
+    val wipe = DataWipe(db, photos) {
+        driver.execute(null, "VACUUM", 0) // deleted rows don't stay readable inside the file
+    }
     /** Built on first scan, so no network client is created at launch. */
     val lookup by lazy {
         BarcodeLookupService(db, offFetcher ?: KtorOffFetcher(pantryHttpClient())) { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
