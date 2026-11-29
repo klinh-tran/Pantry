@@ -2,6 +2,7 @@ package app.mypantry.fridge.domain
 
 import app.mypantry.fridge.db.StockItem
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -24,5 +25,16 @@ class UseByTest {
     @Test fun eatSoonOrderUrgentFirstUnknownLast() {
         val sorted = listOf(item(1), item(2, days = 5), item(3, days = 1)).sortedForEatSoon()
         assertEquals(listOf(3L, 2L, 1L), sorted.map { it.id })
+    }
+
+    @Test fun hugeNegativeAndZeroDaysNeverBreakTheDateSums() {
+        assertEquals(today.plus(MAX_USE_BY_DAYS, kotlinx.datetime.DateTimeUnit.DAY), item(1, days = Long.MAX_VALUE).effectiveUseBy())
+        assertEquals(36_500, item(1, days = Long.MAX_VALUE).daysLeft(today))
+        assertEquals(today, item(1, days = 0).effectiveUseBy())
+        assertEquals(today, item(1, days = -5).effectiveUseBy()) // never before the day it was added
+        assertEquals(today.plus(MAX_USE_BY_DAYS, kotlinx.datetime.DateTimeUnit.DAY), UseByEdit(Long.MAX_VALUE, null).effective(today))
+        assertEquals(UseByEdit(MAX_USE_BY_DAYS, null), UseByEdit(MAX_USE_BY_DAYS, null).later(today)) // the stepper stops at the cap
+        assertEquals(UseByEdit(MAX_USE_BY_DAYS, null), UseByEdit.of(today, Long.MAX_VALUE, null))
+        assertEquals(UseByEdit(0, null), UseByEdit(null, null).later(today))
     }
 }

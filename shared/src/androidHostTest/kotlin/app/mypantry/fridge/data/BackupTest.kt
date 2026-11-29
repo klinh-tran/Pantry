@@ -31,6 +31,10 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import app.mypantry.fridge.domain.MAX_USE_BY_DAYS
+import app.mypantry.fridge.domain.daysLeft
+import app.mypantry.fridge.domain.effectiveUseBy
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -243,6 +247,37 @@ class BackupTest {
         val rows = this[table]!!.jsonArray.toMutableList()
         rows[0] = rows[0].jsonObject.with(field, value)
         return with(table, JsonArray(rows))
+    }
+
+    @Test fun hugeUseByDaysAreCappedAtAbout100YearsAndNegativeOnesRefused() {
+        val good = Phone().apply { fill() }.backup.exportZip(now)
+        for ((value, expected) in listOf(Long.MAX_VALUE to MAX_USE_BY_DAYS, 36_501L to MAX_USE_BY_DAYS, 36_500L to 36_500L, 0L to 0L)) {
+            for (mode in listOf(ImportMode.Merge, ImportMode.Replace)) {
+                val phone = Phone()
+                val zip = phone.rezip(good, { it.editFirst("stock", "useByDays", JsonPrimitive(value)).editFirst("stock", "useByDate", JsonNull) })
+                phone.backup.import(phone.parseOk(zip), mode, now)
+                val lines = phone.stock.all()
+                assertTrue(lines.any { it.useByDays == expected }, "$value $mode")
+                assertTrue(lines.all { (it.useByDays ?: 0) in 0..MAX_USE_BY_DAYS }, "$value $mode")
+                lines.forEach { it.effectiveUseBy(); it.daysLeft(today) } // date sums never throw
+            }
+        }
+        val phone = Phone()
+        assertIs<ParseResult.Failed>(phone.backup.parse(phone.rezip(good, { it.editFirst("stock", "useByDays", JsonPrimitive(-1)) })))
+        for (date in listOf("+999999-12-31", "3000-01-01", "1800-01-01")) {
+            assertIs<ParseResult.Failed>(phone.backup.parse(phone.rezip(good, { it.editFirst("stock", "addedOn", JsonPrimitive(date)) })), date)
+            assertIs<ParseResult.Failed>(phone.backup.parse(phone.rezip(good, { it.editFirst("stock", "useByDate", JsonPrimitive(date)) })), date)
+        }
+    }
+
+    @Test fun theRepositoryRefusesUseByDaysOutside0To36500() {
+        val phone = Phone()
+        val milk = phone.products.insert("Milk", phone.cat("Dairy & eggs"))
+        assertFailsWith<IllegalArgumentException> { phone.stock.add(milk, today, qty = 1.0, useByDays = MAX_USE_BY_DAYS + 1) }
+        assertFailsWith<IllegalArgumentException> { phone.stock.add(milk, today, qty = 1.0, useByDays = -1) }
+        phone.stock.add(milk, today, qty = 1.0, useByDays = MAX_USE_BY_DAYS)
+        phone.stock.add(milk, today, qty = 1.0, useByDays = 0)
+        assertEquals(setOf(0L, MAX_USE_BY_DAYS), phone.stock.all().map { it.useByDays }.toSet())
     }
 
     @Test fun corruptFilesAreRejectedWithAMessageAndChangeNothing() {
