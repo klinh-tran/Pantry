@@ -279,6 +279,9 @@ sealed interface BackupUi {
     ) : BackupUi
 }
 
+/** After OK, a swipe, Cancel or leaving the review: back to nothing shown, except while working. */
+fun BackupUi.afterDismiss(): BackupUi = if (this is BackupUi.Busy) this else BackupUi.Idle
+
 private fun nowIso(): String = Clock.System.now().toString()
 private fun friendly(e: Throwable) = (e as? BackupException)?.message ?: "Something went wrong. Nothing was changed."
 
@@ -622,6 +625,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     /** "Export without photos" after [BackupUi.PhotosTooBig]: the same file, data only. */
     fun exportWithoutPhotos() {
         val tooBig = _backup.value as? BackupUi.PhotosTooBig ?: return
+        _backup.value = BackupUi.Idle
         exportTo(tooBig.sink, withPhotos = false)
     }
 
@@ -670,6 +674,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         val now = _backup.value
         if (now is BackupUi.Busy) return
         if (now is BackupUi.PhotosTooBig) io { now.sink.discard() } // nothing was saved: remove the empty file
+        _backup.value = now.afterDismiss()
     }
 
     /** null until the stored value has been read, so the Pantry tab never flashes the wrong layout. */
