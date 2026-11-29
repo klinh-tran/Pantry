@@ -44,7 +44,7 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = commitCount
-        versionName = "1.1.6"
+        versionName = "1.1.7"
     }
     packaging {
         resources {
