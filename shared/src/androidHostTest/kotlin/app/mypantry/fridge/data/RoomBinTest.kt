@@ -44,6 +44,34 @@ class RoomBinTest {
     private fun room() = roomLayout(runBlocking { stock.observeEntries().first() }, today)
     private fun tileOf(id: Long) = room().tiles.firstOrNull { it.entry.stock.id == id }
 
+    @Test fun aRestoredItemSaysWhereItWentWhenItsShelfFilledUp() {
+        // Back to its own shelf: nothing extra to say.
+        val jam = item("Jam", Zone.Fridge, 0)
+        assertTrue(stock.moveToBin(jam, now))
+        val same = stock.restoreReporting(jam)!!
+        assertEquals(app.mypantry.fridge.domain.RestoredSpot.Shelf(0, 0), same.spot)
+        assertNull(app.mypantry.fridge.domain.restoredText(same.name, Zone.Fridge, same.spot!!))
+
+        // Its bottom shelf filled up while it was in the bin: it goes one up, and the snackbar says so.
+        val milk = item("Milk", Zone.Fridge, 2 * SHELF_STRIDE + 5)
+        assertTrue(stock.moveToBin(milk, now))
+        (0 until 3).forEach { item("Bottom $it", Zone.Fridge, 2 * SHELF_STRIDE + it) }
+        val moved = stock.restoreReporting(milk)!!
+        assertEquals(Zone.Fridge, moved.zone)
+        assertEquals(app.mypantry.fridge.domain.RestoredSpot.Shelf(1, 2), moved.spot)
+        assertEquals("Restored Milk to Fridge, middle shelf (its old spot was taken).",
+            app.mypantry.fridge.domain.restoredText(moved.name, Zone.Fridge, moved.spot!!))
+        assertEquals(1, room().inZone(Zone.Fridge).count { it.entry.stock.id == milk }) // and that is where the room shows it
+
+        // A full fridge: it goes behind "+N".
+        assertTrue(stock.moveToBin(milk, now))
+        (0 until 5).forEach { item("More $it", Zone.Fridge, 1 * SHELF_STRIDE + it) }
+        val hidden = stock.restoreReporting(milk)!!
+        assertTrue(hidden.spot is app.mypantry.fridge.domain.RestoredSpot.Hidden)
+        assertTrue("(in +" in app.mypantry.fridge.domain.restoredText(hidden.name, Zone.Fridge, hidden.spot!!)!!)
+        assertNull(stock.restoreReporting(milk)) // not in the bin any more
+    }
+
     @Test fun aBinnedItemLeavesTheRoomAndComesBackToItsShelf() {
         val milk = item("Milk", Zone.Fridge, 1 * SHELF_STRIDE + 1) // middle shelf, second place
         val cheese = item("Cheddar", Zone.Fridge, 0)

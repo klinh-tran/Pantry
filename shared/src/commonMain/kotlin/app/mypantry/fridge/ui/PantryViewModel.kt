@@ -519,7 +519,21 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         pendingUndo = null
         p.timer?.cancel()
         _undo.value = null
-        io { if (c.stock.restore(a.stockId)) noteChanges() }
+        restoreAndTell(a.stockId)
+    }
+
+    /**
+     * Back from the bin (Undo or Restore). If it can't go back to its old spot (the shelf filled up
+     * meanwhile), the snackbar says where it went instead.
+     */
+    private fun restoreAndTell(stockId: Long) {
+        viewModelScope.launch {
+            val r = withContext(writer) { c.stock.restoreReporting(stockId)?.also { noteChanges() } } ?: return@launch
+            val name = r.name
+            val zone = r.zone ?: return@launch
+            val spot = r.spot ?: return@launch
+            app.mypantry.fridge.domain.restoredText(name, zone, spot)?.let { offer(it, UndoAction.None) }
+        }
     }
 
     private fun undoPlaces(id: Long) {
@@ -853,7 +867,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         c.stock.observeBin().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Restore: back in the pantry as it was. */
-    fun restoreFromBin(stockId: Long) = io { if (c.stock.restore(stockId)) noteChanges() }
+    fun restoreFromBin(stockId: Long) = restoreAndTell(stockId)
 
     /** Delete forever (after the bin screen's confirm); its photo file goes too if no other line uses it. */
     fun deleteForever(stockId: Long) = io {

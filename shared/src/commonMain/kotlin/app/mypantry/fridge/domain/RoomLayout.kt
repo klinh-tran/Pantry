@@ -178,6 +178,45 @@ fun <T> arrangeZone(
     return ZoneArrangement(shelves, hidden)
 }
 
+/** Where a line restored from Recently deleted shows in its zone. */
+sealed interface RestoredSpot {
+    /** On shelf [index] (0 = top), as asked ([wanted] = the shelf its order asks for). */
+    data class Shelf(val index: Int, val wanted: Int) : RestoredSpot
+    /** Behind the "+N" chip, with [behind] items there. */
+    data class Hidden(val behind: Int) : RestoredSpot
+}
+
+/** Where [me] lands among [others] in [zone] under the one placement rule ([arrangeZone]). */
+fun restoredSpot(zone: Zone, me: Placed, others: List<Placed>): RestoredSpot {
+    val spec = RoomGeometry.spec(zone)
+    val a = arrangeZone(spec, others.filter { it.id != me.id } + me, Placed::order, Placed::id)
+    val shelf = a.shelves.indexOfFirst { s -> s.any { it.id == me.id } }
+    if (shelf < 0) return RestoredSpot.Hidden(a.hidden.size)
+    return RestoredSpot.Shelf(shelf, (me.order / SHELF_STRIDE).coerceIn(0L, (spec.shelfTops.size - 1).toLong()).toInt())
+}
+
+/** "top shelf", "middle shelf", "bottom shelf" (or just "shelf" when the zone has one). */
+fun shelfName(index: Int, shelves: Int): String = when {
+    shelves <= 1 -> "shelf"
+    index == 0 -> "top shelf"
+    index == shelves - 1 -> "bottom shelf"
+    shelves == 3 -> "middle shelf"
+    else -> "shelf ${index + 1}"
+}
+
+/**
+ * The snackbar after a restore, only when it didn't go back where it was: "Restored Milk to Fridge,
+ * bottom shelf (its old spot was taken)." or "Restored Milk to Fridge (in +3 more)."; else null.
+ */
+fun restoredText(name: String?, zone: Zone, spot: RestoredSpot): String? {
+    val who = name?.takeIf { it.isNotBlank() } ?: "1 item"
+    return when (spot) {
+        is RestoredSpot.Hidden -> "Restored $who to ${zone.title} (in +${spot.behind} more)."
+        is RestoredSpot.Shelf -> if (spot.index == spot.wanted) null
+            else "Restored $who to ${zone.title}, ${shelfName(spot.index, RoomGeometry.spec(zone).shelfTops.size)} (its old spot was taken)."
+    }
+}
+
 /** Free slots on shelf [s]: all of them, except the "+N" chip's place on the last shelf. */
 fun RoomGeometry.ZoneSpec.limit(s: Int, chip: Boolean) = perShelf - (if (chip && s == shelfTops.size - 1) 1 else 0)
 

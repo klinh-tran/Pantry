@@ -21,6 +21,8 @@ import app.mypantry.fridge.domain.MAX_SHELF_ORDER
 import app.mypantry.fridge.domain.Zone
 import app.mypantry.fridge.domain.homeFor
 import app.mypantry.fridge.domain.Placed
+import app.mypantry.fridge.domain.RestoredSpot
+import app.mypantry.fridge.domain.restoredSpot
 import app.mypantry.fridge.domain.PutAwayLine
 import app.mypantry.fridge.domain.PutAwayPlan
 import app.mypantry.fridge.domain.RoomGeometry
@@ -192,6 +194,9 @@ sealed interface MoveResult {
 }
 
 data class PutAwayResult(val snapshot: PlacesSnapshot, val moved: Int)
+
+/** A line back from the bin: its room [zone] and where it shows there ([spot]); nulls when it had no place. */
+data class Restored(val name: String?, val zone: Zone?, val spot: RestoredSpot?)
 
 data class UsedUp(val line: StockItem, val streakBefore: String?, val savedBefore: String?, val streak: Streak)
 
@@ -473,10 +478,20 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
     }
 
     /** Puts a binned line back in the pantry. False if it isn't in the bin (restored or purged meanwhile). */
-    fun restore(id: Long): Boolean = db.transactionWithResult {
-        val inBin = q.selectById(id).executeAsOneOrNull()?.deletedAt != null
-        if (inBin) q.restoreFromBin(id)
-        inBin
+    fun restore(id: Long): Boolean = restoreReporting(id) != null
+
+    /**
+     * [restore], and where the line now shows in the room (its zone kept, its old order asked for;
+     * the zone may have filled up meanwhile). Null if it wasn't in the bin. [Restored.spot] is null
+     * when it has no place yet (it gets its suggested home).
+     */
+    fun restoreReporting(id: Long): Restored? = db.transactionWithResult {
+        val line = q.selectById(id).executeAsOneOrNull()?.takeIf { it.deletedAt != null } ?: return@transactionWithResult null
+        q.restoreFromBin(id)
+        val name = db.productQueries.selectById(line.productId).executeAsOneOrNull()?.name
+        val zone = Zone.fromStored(line.location) ?: return@transactionWithResult Restored(name, null, null)
+        val others = q.inZone(zone.stored).executeAsList().map { Placed(it.id, it.shelfOrder) }
+        Restored(name, zone, restoredSpot(zone, Placed(id, line.shelfOrder), others))
     }
 
     /**
