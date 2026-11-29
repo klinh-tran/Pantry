@@ -7,6 +7,7 @@ import app.mypantry.fridge.data.MlKitTextReader
 import app.mypantry.fridge.data.backup.androidBackupPlatform
 import app.mypantry.fridge.data.db.AndroidDriverFactory
 import app.mypantry.fridge.data.db.DataVersion
+import app.mypantry.fridge.data.db.repairPreMergeRoomDatabase
 import app.mypantry.fridge.data.db.storedSchemaVersion
 import java.io.File
 
@@ -24,6 +25,8 @@ class PantryApplication : Application() {
      * installed over a newer one), else null. Then the database is never opened, so nothing changes.
      */
     val newerDataVersion: Long? by lazy {
+        // A pre-merge Room "version 4" is repaired first, or the upgrade would crash on every launch.
+        repairPreMergeRoomDatabase(this)
         storedSchemaVersion(this)?.takeIf { DataVersion.isNewer(it, DataVersion.supported) }
     }
 

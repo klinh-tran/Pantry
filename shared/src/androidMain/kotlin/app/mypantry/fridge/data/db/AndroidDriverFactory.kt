@@ -27,11 +27,41 @@ fun storedSchemaVersion(context: Context): Long? {
 }
 
 /** StockItem's column names (empty when there is no such table yet). Read-only. */
-private fun stockColumns(db: SQLiteDatabase): Set<String> =
-    db.rawQuery("PRAGMA table_info(StockItem)", null).use { c ->
+private fun stockColumns(db: SQLiteDatabase): Set<String> = columns(db, "StockItem")
+
+private fun columns(db: SQLiteDatabase, table: String): Set<String> =
+    db.rawQuery("PRAGMA table_info($table)", null).use { c ->
         val name = c.getColumnIndexOrThrow("name")
         buildSet { while (c.moveToNext()) add(c.getString(name)) }
     }
+
+/**
+ * Repairs a database saved by a Room build from before the v1.1 merge ([PreMergeRoomRepair]), in
+ * one transaction, before anything else opens it. Checks read-only first, so any other database is
+ * never opened for writing here. Returns true if it repaired one. A failed repair changes nothing.
+ */
+fun repairPreMergeRoomDatabase(context: Context): Boolean {
+    val file = context.getDatabasePath(DB_NAME)
+    if (!file.isFile) return false
+    val needed = runCatching {
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            PreMergeRoomRepair.needed(db.version.toLong(), columns(db, "StockItem"), columns(db, "Product"))
+        }
+    }.getOrDefault(false)
+    if (!needed) return false
+    return runCatching {
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.beginTransaction()
+            try {
+                PreMergeRoomRepair.statements.forEach { db.execSQL(it) }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+        true
+    }.getOrDefault(false)
+}
 
 class AndroidDriverFactory(private val context: Context) : DriverFactory {
     override fun create(): SqlDriver = AndroidSqliteDriver(
