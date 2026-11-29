@@ -21,3 +21,15 @@ actual fun rememberReducedMotion(): Boolean {
     }
     return reduced
 }
+
+@Composable
+actual fun rememberScreenReaderOn(): Boolean {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager }
+    var on by remember(manager) { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
+    LifecycleResumeEffect(manager) {
+        on = manager?.isTouchExplorationEnabled == true
+        onPauseOrDispose { }
+    }
+    return on
+}

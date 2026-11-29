@@ -6,3 +6,6 @@ import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
 
 @Composable
 actual fun rememberReducedMotion(): Boolean = remember { UIAccessibilityIsReduceMotionEnabled() }
+
+@Composable
+actual fun rememberScreenReaderOn(): Boolean = remember { platform.UIKit.UIAccessibilityIsVoiceOverRunning() }

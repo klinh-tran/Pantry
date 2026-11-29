@@ -44,6 +44,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,6 +78,7 @@ import app.mypantry.fridge.domain.SaveResult
 import app.mypantry.fridge.domain.addFlowNext
 import app.mypantry.fridge.domain.suggestCategory
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val FridgeBody = Color(0xFFFFF3C9)
 private val FridgeDoorColor = Color(0xFFCFE8F7)
@@ -497,19 +503,47 @@ private fun HopTilePicture(p: HopPicture) {
     }
 }
 
-/** Door swings open, items hop onto the shelves (up to 6 shown), door closes, then [onDone]. */
+/** The hop's length on its own clock (seconds): the door closes at the end. */
+private const val HOP_END = 2.6f
+
+/**
+ * Door swings open, items hop onto the shelves (up to 6 shown), door closes, then [onDone], once.
+ * A tap anywhere skips to the last frame and finishes at once ([AnimationSkip]); with a screen
+ * reader on it starts at the last frame. Saving runs apart from this, so skipping changes nothing
+ * else: the flow still closes when the items are saved, with the same "Added" message and Undo.
+ */
 @Composable
 private fun FilingAnimation(emojis: List<HopPicture>, onDone: () -> Unit) {
     val shown = emojis.take(6)
     val clock = remember { Animatable(0f) }
+    val skip = remember { app.mypantry.fridge.domain.AnimationSkip() }
+    val screenReader = rememberScreenReaderOn()
+    val scope = rememberCoroutineScope()
+    val done by rememberUpdatedState(onDone)
     LaunchedEffect(Unit) {
-        clock.animateTo(2.6f, tween(2600, easing = LinearEasing))
+        // This screen only shows with motion on (reduced motion never gets here).
+        if (!skip.start(motion = true, screenReader = screenReader)) {
+            clock.snapTo(HOP_END)
+            done()
+            return@LaunchedEffect
+        }
+        clock.animateTo(HOP_END, tween(2600, easing = LinearEasing))
         delay(200)
-        onDone()
+        if (skip.finished()) done()
     }
     Column(
         // Top gap leaves room for the "Added N items" banner above the title.
-        Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 140.dp, bottom = 40.dp),
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    if (skip.tap()) {
+                        scope.launch { clock.snapTo(HOP_END) } // stops the hop on its last frame
+                        done()
+                    }
+                }
+            }
+            .padding(start = 20.dp, end = 20.dp, top = 140.dp, bottom = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val n = emojis.size
@@ -520,7 +554,7 @@ private fun FilingAnimation(emojis: List<HopPicture>, onDone: () -> Unit) {
         Text("Almost done", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             val doorAngle = {
-                val f = clock.value / 2.6f
+                val f = clock.value / HOP_END
                 keyframes(f, 0f to 0f, 0.12f to -108f, 0.82f to -108f, 1f to 0f)
             }
             Fridge(170.dp, 224.dp, doorAngle) {
