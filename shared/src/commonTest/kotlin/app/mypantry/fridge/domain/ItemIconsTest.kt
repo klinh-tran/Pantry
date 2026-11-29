@@ -27,7 +27,8 @@ class ItemIconsTest {
         check(ItemIcon.Cookie, "Digestive biscuits", "Cookies", "Cream crackers")
         check(ItemIcon.Pizza, "Margherita pizza", "Ready meal", "Lasagne")
         check(ItemIcon.IceCream, "Vanilla ice cream", "Ice lollies")
-        check(ItemIcon.Snowflake, "Frozen", "Frozen mixed fruit mix")
+        check(ItemIcon.Snowflake, "Frozen", "Frozen Yorkshire puddings")
+        check(ItemIcon.Apple, "Frozen mixed fruit mix")
         check(ItemIcon.Soup, "Tomato soup", "Baked beans", "Chopped tomatoes", "Tinned mixed")
         check(ItemIcon.Bowl, "Basmati rice", "Penne pasta", "Egg noodles", "Pot Noodle")
         check(ItemIcon.Wheat, "Plain flour", "Porridge oats", "Breakfast cereal")
@@ -81,6 +82,49 @@ class ItemIconsTest {
         check(ItemIcon.Cup, "Orange juice")
         assertNull(itemIconFor("Pineapple")) // whole words only: "pineapple" is not "apple"
         check(ItemIcon.Apple, "Peaches")
+    }
+
+    @Test fun potIsAContainerUnlessTheNameIsOnlyPotatoes() {
+        check(ItemIcon.Salad, "Salad pots")
+        check(ItemIcon.Apple, "Fruit pots", "Fruit salad pot")
+        check(ItemIcon.Milk, "Yoghurt pots")
+        check(ItemIcon.Bowl, "Noodle pot", "Pot Noodle")
+        assertNull(itemIconFor("Hummus pot")) // its category icon, not a potato
+        assertNull(itemIconFor("Jelly pots"))
+        check(ItemIcon.Potato, "Pots", "POT", "Baby pots", "TS NEW POTS 2KG", "Maris Piper potatoes")
+    }
+
+    @Test fun plantAndFlavouredMilksAreMilk() {
+        check(ItemIcon.Milk, "Oat milk", "Oat drink barista", "Rice milk", "Soya milk", "Almond milk unsweetened", "Coconut milk",
+            "Chocolate milk", "Chocolate milkshake", "Semi skimmed milk 4 pints")
+        check(ItemIcon.Candy, "Milk chocolate") // the other way round is a sweet
+        check(ItemIcon.Wheat, "Porridge oats")
+        check(ItemIcon.Bowl, "Basmati rice")
+        check(ItemIcon.Coffee, "Hot chocolate")
+    }
+
+    @Test fun cerealsWrittenAsTwoWords() {
+        check(ItemIcon.Wheat, "Corn flakes", "Cornflakes", "Bran flakes")
+        check(ItemIcon.Salad, "Sweetcorn")
+    }
+
+    @Test fun savouryPiesShowTheirFillingOtherPiesAreCake() {
+        check(ItemIcon.Meat, "Steak pie", "Chicken pie", "Steak & ale pie", "Chicken & mushroom pie", "Pork pies")
+        check(ItemIcon.Fish, "Fish pie")
+        check(ItemIcon.Pizza, "Cottage pie", "Shepherd's pie") // a named dish is a ready meal
+        check(ItemIcon.Cake, "Mince pies", "Apple pie", "Pie")
+    }
+
+    @Test fun moreLookAlikes() {
+        assertNull(itemIconFor("Peanut butter smooth"))
+        check(ItemIcon.Glass, "Coconut water")
+        check(ItemIcon.Cookie, "Rice cakes")
+        check(ItemIcon.Cheese, "Cream cheese")
+        check(ItemIcon.IceCream, "Ice cream cones")
+        check(ItemIcon.Milk, "Rice pudding")
+        check(ItemIcon.Candy, "Fruit pastilles")
+        check(ItemIcon.Tomato, "Salad tomatoes")
+        check(ItemIcon.Fish, "Tuna chunks in spring water")
     }
 
     @Test fun emptyAndUnknownNamesFallBackToTheCategoryIcon() {
