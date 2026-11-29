@@ -40,10 +40,10 @@ class ReceiptImages(private val store: PhotoStore) {
 
     /**
      * Reads every waiting photo with [read], then deletes them all and only then returns the texts
-     * (null = no words), so by the time Review shows the lines the files are gone. They're deleted
+     * (null = no words; a text or its layout), so by the time Review shows the lines the files are gone. They're deleted
      * too when [read] throws or the reading is cancelled; that error or cancel is passed on.
      */
-    suspend fun readAndDelete(read: suspend (String) -> String?): List<String?> {
+    suspend fun <T : Any> readAndDelete(read: suspend (String) -> T?): List<T?> {
         val paths = _waiting.value
         _waiting.update { it - paths.toSet() } // the reader owns them now
         try {

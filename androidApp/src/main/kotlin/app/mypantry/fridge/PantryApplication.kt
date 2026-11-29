@@ -13,8 +13,10 @@ import java.io.File
 class PantryApplication : Application() {
     /** Created once per process, so folding/rotating doesn't open a second DB driver. */
     val container: AppContainer by lazy {
+        // Debug builds wrap the reader to offer "copy recognised lines"; release builds get it as is.
+        val (reader, receiptExtras) = BuildExtras.receiptReader(this, MlKitTextReader(this))
         AppContainer(
-            AndroidDriverFactory(this), androidBackupPlatform(this), textReader = MlKitTextReader(this),
+            AndroidDriverFactory(this), androidBackupPlatform(this), textReader = reader, receiptExtras = receiptExtras,
             photoShrinker = AndroidPhotoShrinker(File(filesDir, "photos")),
             receiptStore = app.mypantry.fridge.data.backup.receiptStore(this),
         )

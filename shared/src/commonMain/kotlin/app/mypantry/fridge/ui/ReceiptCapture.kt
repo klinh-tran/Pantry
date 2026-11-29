@@ -112,6 +112,7 @@ fun ReceiptCapture(
                 color = cs.errorContainer, contentColor = cs.onErrorContainer, shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
             ) { Text("⚠️ $it", fontWeight = FontWeight.Bold, modifier = Modifier.padding(14.dp)) }
+            if (message != null) LocalReceiptExtras.current?.Tool() // debug builds only: what was read
         }
         if (photos.isNotEmpty()) {
             Text("${photos.size} ${if (photos.size == 1) "photo" else "photos"}, read in this order", fontWeight = FontWeight.Bold)

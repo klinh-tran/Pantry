@@ -856,10 +856,12 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         val count = c.receiptImages.waiting.value.size
         if (count == 0 || _receipt.value is ReceiptUi.Reading) return
         _receipt.value = ReceiptUi.Reading(count)
+        c.receiptExtras?.forget() // a new reading: nothing from the last one is kept
         receiptJob = viewModelScope.launch {
             val result = try {
-                val texts = c.receiptImages.readAndDelete { p -> readPhotoText(p) } // files gone when this returns
-                val items = app.mypantry.fridge.domain.ReceiptText.merge(texts.map { t -> t?.let(app.mypantry.fridge.domain.ReceiptText::read).orEmpty() })
+                // Words with their positions, read row by row; files gone when this returns.
+                val texts = c.receiptImages.readAndDelete { p -> withContext(Dispatchers.Default) { c.textReader.readLayout(p) } }
+                val items = app.mypantry.fridge.domain.ReceiptText.merge(texts.map { t -> t?.let { app.mypantry.fridge.domain.ReceiptText.read(it) }.orEmpty() })
                 val forms = kotlinx.coroutines.withContext(writer) {
                     receiptForms(items, { key -> c.products.productForAlias(key)?.let(c.products::byId) }, c.categories.all())
                 }
@@ -892,12 +894,14 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
      */
     fun resetReceipt() {
         receiptJob?.cancel(); receiptJob = null; _receipt.value = ReceiptUi.Idle
+        c.receiptExtras?.forget()
         io { c.receiptImages.discardAll() }
     }
 
     /** The screen is gone for good: no receipt photo outlives it. */
     override fun onCleared() {
         receiptJob?.cancel()
+        c.receiptExtras?.forget()
         runCatching { c.receiptImages.discardAll() }
         super.onCleared()
     }

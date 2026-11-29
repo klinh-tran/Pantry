@@ -6,7 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import app.mypantry.fridge.data.db.DataVersion
+import app.mypantry.fridge.ui.LocalReceiptExtras
 import app.mypantry.fridge.ui.NewerDataScreen
 
 class MainActivity : ComponentActivity() {
@@ -23,6 +25,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         val container = app.container
-        setContent { App(container) }
+        setContent {
+            CompositionLocalProvider(LocalReceiptExtras provides container.receiptExtras) { App(container) }
+        }
     }
 }

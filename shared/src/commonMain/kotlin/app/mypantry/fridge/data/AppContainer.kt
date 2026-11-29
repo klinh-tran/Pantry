@@ -27,6 +27,8 @@ class AppContainer(
     photoShrinker: PhotoShrinker = PhotoShrinker.None,
     /** Receipt and checkout photos, in their own folder (files/receipts on Android), kept only until read. */
     receiptStore: PhotoStore = ReceiptImages.NoStore,
+    /** Extras on the receipt screens that only a debug build supplies; always null in a release build. */
+    val receiptExtras: app.mypantry.fridge.ui.ReceiptExtras? = null,
 ) {
     private val driver = driverFactory.create()
     val db = createDatabase(driver)
