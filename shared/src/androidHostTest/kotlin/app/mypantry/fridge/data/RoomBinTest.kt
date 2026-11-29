@@ -68,7 +68,7 @@ class RoomBinTest {
         (0 until 5).forEach { item("More $it", Zone.Fridge, 1 * SHELF_STRIDE + it) }
         val hidden = stock.restoreReporting(milk)!!
         assertTrue(hidden.spot is app.mypantry.fridge.domain.RestoredSpot.Hidden)
-        assertTrue("(in +" in app.mypantry.fridge.domain.restoredText(hidden.name, Zone.Fridge, hidden.spot!!)!!)
+        assertTrue("(in +" in app.mypantry.fridge.domain.restoredText(hidden.name, Zone.Fridge, hidden.spot)!!)
         assertNull(stock.restoreReporting(milk)) // not in the bin any more
     }
 
