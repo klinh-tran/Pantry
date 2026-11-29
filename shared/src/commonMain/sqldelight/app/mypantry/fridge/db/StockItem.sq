@@ -47,10 +47,11 @@ UPDATE StockItem SET productId = ?, qty = ?, unit = ?, useByDays = ?, useByDate 
 WHERE id = ?;
 
 updateQty:
-UPDATE StockItem SET qty = ? WHERE id = ?;
+UPDATE StockItem SET qty = ? WHERE id = ? AND deletedAt IS NULL;
 
 adjustQty:
-UPDATE StockItem SET qty = MAX(0, qty + :delta) WHERE id = :id;
+-- Pantry lines only: a line in the bin never changes (a stale tap does nothing).
+UPDATE StockItem SET qty = MAX(0, qty + :delta) WHERE id = :id AND deletedAt IS NULL;
 
 delete:
 DELETE FROM StockItem WHERE id = ?;

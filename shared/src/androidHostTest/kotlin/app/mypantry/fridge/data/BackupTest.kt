@@ -158,6 +158,25 @@ class BackupTest {
         assertEquals(BackupService.DAMAGED, r.message)
     }
 
+    @Test fun itemsFromTheBackupsBinAreCountedAsMovedToRecentlyDeleted() {
+        val source = Phone().apply { fill() }
+        source.stock.moveToBin(source.stock.all().first().id, 1_800_000_000_000L)
+        val zip = source.backup.exportZip(now)
+        for (mode in listOf(ImportMode.Merge, ImportMode.Replace)) {
+            val phone = Phone()
+            val contents = phone.parseOk(zip)
+            assertEquals(3, phone.backup.preview(contents, mode).stockAdded, "$mode preview")
+            val (s, safety) = phone.backup.import(contents, mode, now)
+            assertEquals(3, s.stockAdded, "$mode")
+            assertEquals(1, s.stockBinned, "$mode")
+            val text = app.mypantry.fridge.data.backup.importResultText(mode, s, safety)
+            assertTrue("3 items" in text && "1 item moved to Recently deleted" in text, text)
+        }
+        assertEquals("Adds 3 items (plus 1 item to Recently deleted) and 0 new products.",
+            app.mypantry.fridge.data.backup.mergePreviewText(app.mypantry.fridge.data.backup.ImportSummary(stockAdded = 3, stockBinned = 1)))
+        assertEquals("Added 2 items.", app.mypantry.fridge.data.backup.importResultText(ImportMode.Merge, app.mypantry.fridge.data.backup.ImportSummary(stockAdded = 2), null))
+    }
+
     // ---------- Round trip ----------
 
     @Test fun roundTripRestoresEverythingIncludingStreakAndSavedCount() {

@@ -92,7 +92,9 @@ fun App(container: AppContainer) {
     val streak by vm.streak.collectAsStateWithLifecycle()
     var adding by rememberSaveable { mutableStateOf(false) }
     val backup by vm.backup.collectAsStateWithLifecycle()
-    val pickers = app.mypantry.fridge.ui.rememberBackupPickers(onExportTo = vm::exportTo, onImportFrom = vm::importFrom)
+    var exportCancels by rememberSaveable { mutableIntStateOf(0) } // the save picker came back without a file
+    val pickers = app.mypantry.fridge.ui.rememberBackupPickers(onExportTo = vm::exportTo, onImportFrom = vm::importFrom, onExportCancelled = { exportCancels++ })
+    val platformContext = coil3.compose.LocalPlatformContext.current
     val saveResult by vm.saveResult.collectAsStateWithLifecycle()
     val savedCount by vm.savedCount.collectAsStateWithLifecycle()
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -111,14 +113,9 @@ fun App(container: AppContainer) {
     var editing by rememberSaveable(stateSaver = NullableItemFormSaver) { mutableStateOf<ItemForm?>(null) }
     val today by vm.today.collectAsStateWithLifecycle()
     val onEdit = { e: PantryEntry -> editing = e.toForm() }
-    // "Used up?" after the minus takes an item to 0: the item, its name and the amount before (for Cancel).
-    var zeroId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var zeroName by rememberSaveable { mutableStateOf("") }
-    var zeroBefore by rememberSaveable { mutableStateOf(0.0) }
-    val onDelta = { e: PantryEntry, d: Double ->
-        if (app.mypantry.fridge.domain.reachesZero(e.stock.qty, d)) { zeroId = e.stock.id; zeroName = e.product.name; zeroBefore = e.stock.qty }
-        vm.adjustQty(e.stock.id, d)
-    }
+    // "Used up?" comes from the view model, decided on the stored amount (not the one on screen).
+    val usedUpAsk by vm.usedUpAsk.collectAsStateWithLifecycle()
+    val onDelta = { e: PantryEntry, d: Double -> vm.adjustQty(e.stock.id, d) }
     val autoNow = autoTheme(today)
     val choice = themeChoice
     if (choice == null) { // settings not read yet: plain background, no theme flash
@@ -191,10 +188,11 @@ fun App(container: AppContainer) {
                                 onExportWithoutPhotos = vm::exportWithoutPhotos,
                             )
                             app.mypantry.fridge.ui.ClearAllDataSection(
-                                enabled = backup !is BackupUi.Busy,
+                                enabled = backup !is BackupUi.Busy, backup = backup, exportCancels = exportCancels,
                                 onExportFirst = { pickers.export(vm.backupFileName()) },
                                 onClear = {
-                                    vm.clearAllData()
+                                    // Product pictures cached from Open Food Facts go too (memory and disk).
+                                    vm.clearAllData { coil3.SingletonImageLoader.get(platformContext).let { it.memoryCache?.clear(); it.diskCache?.clear() } }
                                     editing = null; query = ""; tab = 0; showBin = false; showSettings = false // back to the empty pantry
                                 },
                             )
@@ -237,13 +235,12 @@ fun App(container: AppContainer) {
             else -> Unit
         }
         CheerBanner(cheer, motion, onDone = vm::clearCheer)
-        zeroId?.let { id ->
-            val close = { zeroId = null }
+        usedUpAsk?.let { ask ->
             app.mypantry.fridge.ui.UsedUpDialog(
-                zeroName,
-                onRemove = { close(); vm.deleteToBin(id) },
-                onKeep = close,
-                onCancel = { close(); vm.setQty(id, zeroBefore) },
+                ask.name,
+                onRemove = { vm.closeUsedUpAsk(); vm.deleteToBin(ask.stockId) },
+                onKeep = vm::closeUsedUpAsk,
+                onCancel = { vm.closeUsedUpAsk(); vm.setQty(ask.stockId, ask.before) },
             )
         }
       }

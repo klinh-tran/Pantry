@@ -19,6 +19,8 @@ fun interface ByteSource { fun open(): ByteInput }
 /** System file saver/picker (no storage permission). [available] is false where not built yet. */
 class BackupPickers(val available: Boolean, val export: (suggestedName: String) -> Unit, val import: () -> Unit)
 
-/** A cancelled picker calls nothing. */
+/** A cancelled picker calls nothing, except [onExportCancelled] when the save picker came back without a file. */
 @Composable
-expect fun rememberBackupPickers(onExportTo: (ByteSink) -> Unit, onImportFrom: (ByteSource) -> Unit): BackupPickers
+expect fun rememberBackupPickers(
+    onExportTo: (ByteSink) -> Unit, onImportFrom: (ByteSource) -> Unit, onExportCancelled: () -> Unit = {},
+): BackupPickers

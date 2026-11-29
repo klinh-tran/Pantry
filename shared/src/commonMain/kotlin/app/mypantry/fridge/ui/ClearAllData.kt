@@ -13,48 +13,117 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import app.mypantry.fridge.data.CLEAR_ALL_WORD
 import app.mypantry.fridge.data.clearAllConfirmed
 
+/** "Export first" inside the Clear all dialog. */
+enum class ExportFirst { None, Asked, Saving, Saved, Failed, Cancelled }
+
+/**
+ * The next "Export first" state, from the backup state the view model shows and whether the save
+ * picker came back with no file ([cancelled]).
+ */
+fun ExportFirst.next(backup: BackupUi, cancelled: Boolean): ExportFirst = when {
+    this == ExportFirst.Asked && cancelled -> ExportFirst.Cancelled
+    (this == ExportFirst.Asked || this == ExportFirst.Saving) && backup is BackupUi.Busy -> ExportFirst.Saving
+    this == ExportFirst.Saving && backup is BackupUi.Message -> if (backup.error) ExportFirst.Failed else ExportFirst.Saved
+    this == ExportFirst.Saving && backup is BackupUi.PhotosTooBig -> ExportFirst.Failed
+    else -> this
+}
+
+/** Delete only works once DELETE is typed, and never while a backup is still being chosen or saved. */
+fun clearAllDeleteEnabled(typed: String, exportFirst: ExportFirst): Boolean =
+    clearAllConfirmed(typed) && exportFirst != ExportFirst.Asked && exportFirst != ExportFirst.Saving
+
+/** What the dialog says about "Export first" (shown at its top), or null. */
+fun exportFirstText(state: ExportFirst, backup: BackupUi): String? = when (state) {
+    ExportFirst.None -> null
+    ExportFirst.Asked -> "Choose where to save the backup…"
+    ExportFirst.Saving -> "Saving a backup…"
+    ExportFirst.Saved -> "Backup saved. Type $CLEAR_ALL_WORD again to clear everything."
+    ExportFirst.Failed -> "No backup was saved. " + when (backup) {
+        is BackupUi.PhotosTooBig -> "Your photos are too big for one backup: close this and choose \"Export without photos\" in Settings first."
+        is BackupUi.Message -> backup.text
+        else -> ""
+    } + " Type $CLEAR_ALL_WORD again only if you still want to clear everything."
+    ExportFirst.Cancelled -> "No backup was saved: no file was chosen. Type $CLEAR_ALL_WORD again only if you still want to clear everything."
+}
+
 /**
  * Settings, under Export/Import: "Clear all data". The dialog says what goes, offers "Export first",
- * and the Delete button only works once DELETE is typed.
+ * and the Delete button only works once DELETE is typed. "Export first" clears what was typed: its
+ * result (saved, failed or cancelled) shows at the top of the dialog, and DELETE must be typed again.
+ * [exportCancels] goes up each time the save picker comes back with no file.
  */
 @Composable
-fun ClearAllDataSection(enabled: Boolean, onExportFirst: () -> Unit, onClear: () -> Unit) {
+fun ClearAllDataSection(
+    enabled: Boolean, backup: BackupUi, exportCancels: Int,
+    onExportFirst: () -> Unit, onClear: () -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     var asking by rememberSaveable { mutableStateOf(false) }
     var typed by rememberSaveable { mutableStateOf("") }
+    var exportName by rememberSaveable { mutableStateOf(ExportFirst.None.name) }
+    var seenCancels by rememberSaveable { mutableStateOf(exportCancels) }
+    val exportFirst = ExportFirst.valueOf(exportName)
+    LaunchedEffect(backup, exportCancels, exportFirst) {
+        val next = exportFirst.next(backup, cancelled = exportCancels != seenCancels)
+        seenCancels = exportCancels
+        if (next != exportFirst) exportName = next.name
+    }
     OutlinedButton(
-        onClick = { typed = ""; asking = true }, enabled = enabled,
+        onClick = { typed = ""; exportName = ExportFirst.None.name; asking = true }, enabled = enabled,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error),
         border = BorderStroke(1.dp, if (enabled) cs.error else cs.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
     ) { Text("Clear all data") }
     if (!asking) return
-    val close = { asking = false; typed = "" }
+    val close = { asking = false; typed = ""; exportName = ExportFirst.None.name }
+    val canDelete = clearAllDeleteEnabled(typed, exportFirst)
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Clear all data?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                exportFirstText(exportFirst, backup)?.let { msg ->
+                    val bad = exportFirst == ExportFirst.Failed || exportFirst == ExportFirst.Cancelled
+                    Surface(
+                        color = if (bad) cs.errorContainer else cs.secondaryContainer,
+                        contentColor = if (bad) cs.onErrorContainer else cs.onSecondaryContainer,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                    ) { Text(msg, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(10.dp)) }
+                }
                 Text(
                     "This removes everything on this phone: every item, Recently deleted, your photos, categories you added, " +
                         "receipt corrections, your streak and settings. It can't be undone.",
                 )
-                Text("Backups you've already saved are not touched. Want a copy first?", color = cs.onSurfaceVariant)
-                OutlinedButton(onClick = onExportFirst, modifier = Modifier.fillMaxWidth()) { Text("Export first") }
+                Text(
+                    "Not touched: backups you've saved, and the safety copies in Downloads/Pantry (one is made before each " +
+                        "\"Replace all\"). Delete those in your Files app if you want them gone too. Want a copy first?",
+                    color = cs.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = { typed = ""; exportName = ExportFirst.Asked.name; onExportFirst() },
+                    enabled = exportFirst != ExportFirst.Asked && exportFirst != ExportFirst.Saving,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Export first") }
                 OutlinedTextField(
                     value = typed, onValueChange = { typed = it.take(20) }, singleLine = true,
                     label = { Text("Type $CLEAR_ALL_WORD to confirm") },
@@ -64,8 +133,8 @@ fun ClearAllDataSection(enabled: Boolean, onExportFirst: () -> Unit, onClear: ()
             }
         },
         confirmButton = {
-            TextButton(onClick = { close(); onClear() }, enabled = clearAllConfirmed(typed)) {
-                Text("Delete everything", fontWeight = FontWeight.Bold, color = if (clearAllConfirmed(typed)) cs.error else cs.onSurfaceVariant)
+            TextButton(onClick = { close(); onClear() }, enabled = canDelete) {
+                Text("Delete everything", fontWeight = FontWeight.Bold, color = if (canDelete) cs.error else cs.onSurfaceVariant)
             }
         },
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
