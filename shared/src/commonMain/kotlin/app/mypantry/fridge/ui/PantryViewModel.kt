@@ -11,6 +11,12 @@ import app.mypantry.fridge.domain.UseWithin
 import app.mypantry.fridge.domain.useWithin
 import app.mypantry.fridge.domain.PantryEntry
 import app.mypantry.fridge.domain.FallingFx
+import app.mypantry.fridge.domain.PhotoQuery
+import app.mypantry.fridge.domain.PhotoSuggestSetting
+import app.mypantry.fridge.domain.PackPhoto
+import app.mypantry.fridge.data.lookup.PhotoSearchOutcome
+import app.mypantry.fridge.data.lookup.PhotoSearchQueue
+import kotlinx.coroutines.flow.update
 import app.mypantry.fridge.domain.PantryView
 import app.mypantry.fridge.domain.ThemeChoice
 import app.mypantry.fridge.domain.Streak
@@ -1026,4 +1032,69 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Cancel, or the Add flow opened/closed: a late answer is dropped. */
     fun resetLookup() { lookupJob?.cancel(); lookupJob = null; _lookup.value = LookupUi.Idle }
+
+    // ---- Receipt photo suggestions (Open Food Facts search, optional, never applied by itself) ----
+
+    /** Settings switch, on unless turned off. */
+    val photoSuggestOn: StateFlow<Boolean> = c.settings.observe(PhotoSuggestSetting.KEY).map { PhotoSuggestSetting.fromStored(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setPhotoSuggestOn(on: Boolean) {
+        io { c.settings.put(PhotoSuggestSetting.KEY, PhotoSuggestSetting.toStored(on)) }
+        if (!on) resetPhotoSuggestions()
+    }
+
+    private val _photoSuggestions = MutableStateFlow(PhotoSuggestUi())
+    /** Photos found so far for this Add flow (by [PhotoQuery.key]) and the ones dismissed. */
+    val photoSuggestions: StateFlow<PhotoSuggestUi> = _photoSuggestions
+
+    // Main thread only: the worker runs on viewModelScope (Main) and the network call suspends.
+    private var photoJob: Job? = null
+    private var photoInbox: kotlinx.coroutines.channels.Channel<PhotoQuery>? = null
+    private var photoQueue: PhotoSearchQueue? = null
+    private var photoAsks = app.mypantry.fridge.data.lookup.PhotoAsks()
+
+    /**
+     * The review's receipt lines that could have a photo (no picture yet, a brand): queued for one
+     * search each, in order, at most [PhotoSuggest.MAX_PER_RECEIPT] per Add flow. Lines no longer
+     * wanted when their turn comes (edited, removed, given a photo) are skipped. Nothing waits on it.
+     */
+    fun wantPhotos(queries: List<PhotoQuery>) {
+        if (!photoSuggestOn.value) return
+        val fresh = photoAsks.want(queries)
+        if (fresh.isEmpty()) return // no network client is made for an Add flow with no branded receipt lines
+        val queue = photoQueue ?: PhotoSearchQueue(c.network, now = { photoClock.elapsedNow().inWholeMilliseconds }, sleep = { delay(it) }, lastStartBox = photoLastSearch)
+            .also { photoQueue = it }
+        if (queue.stopped) return
+        val inbox = photoInbox ?: kotlinx.coroutines.channels.Channel<PhotoQuery>(kotlinx.coroutines.channels.Channel.UNLIMITED).also { photoInbox = it }
+        fresh.forEach { inbox.trySend(it) }
+        if (photoJob == null) photoJob = viewModelScope.launch {
+            for (q in inbox) {
+                if (!photoAsks.stillWanted(q)) continue // edited away meanwhile
+                when (val r = queue.search(q)) {
+                    is PhotoSearchOutcome.Done -> r.suggestion?.let { found -> _photoSuggestions.update { it.copy(found = it.found + (q.key to found)) } }
+                    PhotoSearchOutcome.Stopped -> break // offline or failing: quietly no more for this Add flow
+                }
+            }
+        }
+    }
+
+    private val photoClock = kotlin.time.TimeSource.Monotonic.markNow()
+    /** Survives [resetPhotoSuggestions]: reopening the Add flow can't search sooner than 6 s after the last one. */
+    private val photoLastSearch = app.mypantry.fridge.data.lookup.LastSearch()
+
+    /** "Dismiss" on a suggestion: not offered again for that name in this Add flow. */
+    fun dismissPhoto(key: String) = _photoSuggestions.update { it.copy(dismissed = it.dismissed + key) }
+
+    /** The Add flow opened or closed (or the switch went off): stop looking, forget everything. */
+    fun resetPhotoSuggestions() {
+        photoJob?.cancel(); photoJob = null
+        photoInbox?.close(); photoInbox = null
+        photoQueue = null
+        photoAsks = app.mypantry.fridge.data.lookup.PhotoAsks()
+        _photoSuggestions.value = PhotoSuggestUi()
+    }
 }
+
+/** Receipt photo suggestions found ([found], by [PhotoQuery.key]) and dismissed in this Add flow. */
+data class PhotoSuggestUi(val found: Map<String, PackPhoto> = emptyMap(), val dismissed: Set<String> = emptySet())

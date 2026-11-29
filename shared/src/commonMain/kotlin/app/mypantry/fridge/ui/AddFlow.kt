@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -102,6 +103,9 @@ fun AddFlow(
     receipt: ReceiptUi, onReadReceipt: (List<String>) -> Unit, onReceiptUsed: (Long) -> Unit,
     onCancelReceipt: () -> Unit, onDiscardPhotos: (List<String>) -> Unit, onReceiptPhotoAdded: (String) -> Unit,
     onConfirm: (List<ItemForm>) -> Boolean, onClose: () -> Unit,
+    /** Receipt photo suggestions: what's been found, the Settings switch, and asking/dismissing. */
+    photos: PhotoSuggestUi = PhotoSuggestUi(), photoSuggestOn: Boolean = false,
+    onWantPhotos: (List<app.mypantry.fridge.domain.PhotoQuery>) -> Unit = {}, onDismissPhoto: (String) -> Unit = {},
 ) {
     var stage by rememberSaveable { mutableStateOf(AddStage.Choose) }
     var lines by rememberSaveable(stateSaver = ItemFormListSaver) { mutableStateOf(emptyList<ItemForm>()) }
@@ -183,6 +187,13 @@ fun AddFlow(
         },
     )
 
+    // Receipt lines that could get a pack photo: asked once the lines settle (typing doesn't fire a search per letter).
+    val photoQueries = if (photoSuggestOn) lines.mapNotNull { it.photoQuery() }.distinctBy { it.key } else emptyList()
+    LaunchedEffect(photoQueries.map { it.key }) {
+        delay(1_200)
+        onWantPhotos(photoQueries)
+    }
+
     val pictureFor = { f: ItemForm ->
         categories.firstOrNull { it.id == f.categoryId }.let { HopPicture(f.name, it?.name, it?.emoji ?: "🛒") }
     }
@@ -205,6 +216,7 @@ fun AddFlow(
                 onChange = { i, f -> lines = lines.toMutableList().also { it[i] = f } },
                 onRemove = { i -> lines = lines.toMutableList().also { it.removeAt(i) }; staggered = minOf(staggered, lines.size) },
                 onEditDetails = { sheetFor = it },
+                photos = photos, onDismissPhoto = onDismissPhoto,
                 onAddLine = { draft = null; sheetNote = null; sheetFor = NEW_LINE },
                 onBack = { stage = AddStage.Choose },
                 onConfirm = {
@@ -345,6 +357,7 @@ private fun ReviewLines(
     lines: List<ItemForm>, categories: List<Category>, saving: Boolean, motion: Boolean, staggered: Int, error: String?,
     onChange: (Int, ItemForm) -> Unit, onRemove: (Int) -> Unit, onEditDetails: (Int) -> Unit,
     onAddLine: () -> Unit, onBack: () -> Unit, onConfirm: () -> Unit,
+    photos: PhotoSuggestUi = PhotoSuggestUi(), onDismissPhoto: (String) -> Unit = {},
 ) {
     val count = lines.count { it.name.isNotBlank() }
     val valid = count > 0 && lines.all { it.name.isBlank() || (it.canSave && it.qty > 0) }
@@ -379,7 +392,10 @@ private fun ReviewLines(
             lines.forEachIndexed { i, f ->
                 key(i) {
                     SlideIn(motion, delayMs = if (i < staggered) i * 120 else 0) {
-                        ReviewLine(f, categories, { onChange(i, it) }, { onRemove(i) }, { onEditDetails(i) })
+                        ReviewLine(
+                            f, categories, { onChange(i, it) }, { onRemove(i) }, { onEditDetails(i) },
+                            photo = f.packPhoto(photos), motion = motion, onDismissPhoto = onDismissPhoto,
+                        )
                     }
                 }
             }
@@ -404,6 +420,53 @@ private fun ReviewLines(
     }
 }
 
+/**
+ * A pack photo suggested from Open Food Facts for a receipt line with no picture: Use photo puts it
+ * on the line (saved on Confirm), Dismiss hides it. Never applied by itself. Credited (CC BY-SA).
+ * Buttons are 48 dp and wrap under each other at large font sizes. Hidden if the image won't load.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun PackPhotoCard(itemName: String, p: app.mypantry.fridge.domain.PackPhoto, motion: Boolean, onUse: () -> Unit, onDismiss: () -> Unit) {
+    var failed by remember(p.imageUrl) { mutableStateOf(false) }
+    if (failed) return
+    val cs = MaterialTheme.colorScheme
+    val shown = remember(p.imageUrl) { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(p.imageUrl) { if (motion) shown.animateTo(1f, tween(250)) }
+    Surface(
+        shape = RoundedCornerShape(16.dp), color = cs.secondaryContainer, contentColor = cs.onSecondaryContainer,
+        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = shown.value },
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Suggested photo for $itemName: ${p.label}, from Open Food Facts" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                coil3.compose.AsyncImage(
+                    model = p.imageUrl, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    onError = { failed = true },
+                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(cs.surface),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Suggested photo", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(p.label, style = MaterialTheme.typography.bodyMedium)
+                    Text("Photo: Open Food Facts, CC BY-SA", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onUse, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Use this photo for $itemName" }) {
+                    androidx.compose.material3.Icon(LineIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Use photo", modifier = Modifier.padding(start = 6.dp))
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Dismiss suggested photo for $itemName" }) {
+                    Text("Dismiss")
+                }
+            }
+        }
+    }
+}
+
 /** Demo "slideIn": 40dp from the right and faded, to place, over 0.4s. */
 @Composable
 private fun SlideIn(motion: Boolean, delayMs: Int, content: @Composable () -> Unit) {
@@ -413,7 +476,10 @@ private fun SlideIn(motion: Boolean, delayMs: Int, content: @Composable () -> Un
 }
 
 @Composable
-private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemForm) -> Unit, onRemove: () -> Unit, onDetails: () -> Unit) {
+private fun ReviewLine(
+    f: ItemForm, categories: List<Category>, onChange: (ItemForm) -> Unit, onRemove: () -> Unit, onDetails: () -> Unit,
+    photo: Pair<String, app.mypantry.fridge.domain.PackPhoto>? = null, motion: Boolean = false, onDismissPhoto: (String) -> Unit = {},
+) {
     val cs = MaterialTheme.colorScheme
     val category = categories.firstOrNull { it.id == f.categoryId }
     val suggested = f.categoryGuessed && f.suggestedCategoryName() != null
@@ -435,6 +501,9 @@ private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemF
                         OutlinedTextField(f.variant, { onChange(f.copy(variant = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_VARIANT)) }, label = { Text(suggestedLabel("Flavour / type", SUGGESTED_VARIANT in f.suggested)) }, singleLine = true, modifier = Modifier.weight(1f))
                     }
                 }
+            }
+            photo?.let { (key, p) ->
+                PackPhotoCard(f.name.ifBlank { "this line" }, p, motion, onUse = { onChange(f.withPackPhoto(p)) }, onDismiss = { onDismissPhoto(key) })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 var open by remember { mutableStateOf(false) }

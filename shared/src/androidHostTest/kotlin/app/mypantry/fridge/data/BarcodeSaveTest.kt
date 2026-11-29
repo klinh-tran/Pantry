@@ -8,6 +8,7 @@ import app.mypantry.fridge.data.repo.ProductRepo
 import app.mypantry.fridge.data.repo.StockRepo
 import app.mypantry.fridge.db.PantryDatabase
 import app.mypantry.fridge.domain.SaveResult
+import app.mypantry.fridge.ui.withPackPhoto
 import kotlinx.datetime.LocalDate
 import java.util.Properties
 import kotlin.test.Test
@@ -52,6 +53,22 @@ class BarcodeSaveTest {
         val r = stock.tryAddAll(listOf(NewStock("Greek yoghurt", dairy, "Fage", barcode = "5201054017289")), today, products)
         assertIs<SaveResult.Saved>(r) // no crash, nothing lost
         assertEquals(mine, products.byBarcode("5201054017289")!!.id)
+    }
+
+    @Test fun anAcceptedReceiptPhotoIsSavedOnlyOnConfirmAndNeverReplacesAnImage() {
+        // Use photo only changes the review line; the database sees it when the review is confirmed.
+        val form = app.mypantry.fridge.ui.ItemForm(name = "Pepsi Max", receiptRaw = "PEPSI MAX 2L", categoryId = dairy)
+            .withPackPhoto(app.mypantry.fridge.domain.PackPhoto(img, "Pepsi Max, 2 l"))
+        assertEquals(img, form.imageUrl)
+        assertTrue(stock.all().isEmpty())
+        assertIs<SaveResult.Saved>(stock.tryAddAll(listOf(NewStock(form.name, dairy, imageUrl = form.imageUrl)), today, products))
+        val pid = stock.all().single().productId
+        assertEquals(img, products.byId(pid)!!.officialImageUrl)
+        // The product already has an image: a later suggestion doesn't replace it.
+        val other = "https://images.openfoodfacts.org/images/products/999/front_en.jpg"
+        assertIs<SaveResult.Saved>(stock.tryAddAll(listOf(NewStock("Pepsi Max", dairy, imageUrl = other)), today, products))
+        assertEquals(img, products.byId(pid)!!.officialImageUrl)
+        assertNull(products.byId(pid)!!.barcode) // only the photo, never a barcode
     }
 
     @Test fun badImageLinkOnAScanLineIsRefusedWithAMessage() {

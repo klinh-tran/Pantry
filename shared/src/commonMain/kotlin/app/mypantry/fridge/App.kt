@@ -91,6 +91,7 @@ fun App(container: AppContainer) {
     val pantryView by vm.pantryView.collectAsStateWithLifecycle()
     val themeChoice by vm.themeChoice.collectAsStateWithLifecycle()
     val fallingFx by vm.fallingFx.collectAsStateWithLifecycle()
+    val photoSuggestOn by vm.photoSuggestOn.collectAsStateWithLifecycle()
     val poofingId by vm.poofingId.collectAsStateWithLifecycle()
     val cheer by vm.cheer.collectAsStateWithLifecycle()
     val undo by vm.undo.collectAsStateWithLifecycle()
@@ -137,7 +138,7 @@ fun App(container: AppContainer) {
     // "Used up?" comes from the view model, decided on the stored amount (not the one on screen).
     val usedUpAsk by vm.usedUpAsk.collectAsStateWithLifecycle()
     val onDelta = { e: PantryEntry, d: Double -> vm.adjustQty(e.stock.id, d) }
-    val startAdding = { vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); adding = true }
+    val startAdding = { vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); vm.resetPhotoSuggestions(); adding = true }
     val autoNow = autoTheme(today)
     val choice = themeChoice
     if (choice == null) { // settings not read yet: plain background, no theme flash
@@ -203,6 +204,7 @@ fun App(container: AppContainer) {
                     showSettings -> SettingsScreen(
                         pantryView ?: PantryView.Scroll, vm::setPantryView,
                         choice, autoNow, vm::setTheme, fallingFx ?: true, vm::setFallingFx,
+                        photoSuggest = photoSuggestOn, onPhotoSuggest = vm::setPhotoSuggestOn,
                         backup = {
                             BackupSection(
                                 backup, pickers.available,
@@ -264,6 +266,7 @@ fun App(container: AppContainer) {
         if (adding) {
             val lookup by vm.lookup.collectAsStateWithLifecycle()
             val receipt by vm.receipt.collectAsStateWithLifecycle()
+            val photoSuggestions by vm.photoSuggestions.collectAsStateWithLifecycle()
             AddFlow(
                 categories, saving, motion, saveResult,
                 lookup = lookup, onScan = vm::lookUp, onLookupUsed = vm::consumeLookup, onCancelLookup = vm::resetLookup,
@@ -271,7 +274,9 @@ fun App(container: AppContainer) {
                 receipt = receipt, onReadReceipt = vm::readReceipt, onReceiptUsed = vm::consumeReceipt,
                 onCancelReceipt = vm::resetReceipt, onDiscardPhotos = vm::discardPhotos, onReceiptPhotoAdded = vm::receiptPhotoAdded,
                 onConfirm = vm::saveAll,
-                onClose = { adding = false; vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); vm.releaseCheer() },
+                onClose = { adding = false; vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); vm.resetPhotoSuggestions(); vm.releaseCheer() },
+                photos = photoSuggestions, photoSuggestOn = photoSuggestOn,
+                onWantPhotos = vm::wantPhotos, onDismissPhoto = vm::dismissPhoto,
             )
         }
         when (val b = backup) {

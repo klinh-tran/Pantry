@@ -16,6 +16,7 @@ import app.mypantry.fridge.ui.RECEIPT_LEARNED
 import app.mypantry.fridge.ui.RECEIPT_PLAIN
 import app.mypantry.fridge.ui.aliasToLearn
 import app.mypantry.fridge.ui.idForName
+import app.mypantry.fridge.ui.photoQuery
 import app.mypantry.fridge.ui.receiptForms
 import kotlinx.datetime.LocalDate
 import java.util.Properties
@@ -39,6 +40,16 @@ class ReceiptAliasTest {
 
     private fun read(text: String = receipt) =
         receiptForms(ReceiptText.merge(listOf(ReceiptText.read(text))), { key -> products.productForAlias(key)?.let(products::byId) }, categories.all())
+
+    @Test fun realReceiptLinesGivePhotoSearches() {
+        // What is actually searched for, straight from receipt text (store codes become the brand).
+        val forms = read("TS SEMI SKIM MLK 2L £1.45\nPEPSI MAX 2L £2.15\nCADBURY DAIRY MILK 110G £1.85\nBANANAS LOOSE x5 £0.75\nTOTAL £6.20")
+        val keys = forms.map { it.photoQuery()?.key }
+        assertEquals("tesco semi skimmed milk", keys[0])
+        assertEquals("pepsi max", keys[1])
+        assertEquals("cadbury dairy milk", keys[2])
+        assertNull(keys[3]) // loose bananas: no brand, no search
+    }
 
     private fun confirm(lines: List<ItemForm>) = stock.tryAddAll(
         lines.map { NewStock(it.name, it.categoryId!!, it.brand, it.variant, it.qty, aliasRaw = it.aliasToLearn()) }, today, products,

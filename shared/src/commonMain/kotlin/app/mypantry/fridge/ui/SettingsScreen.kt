@@ -42,6 +42,7 @@ fun SettingsScreen(
     view: PantryView, onView: (PantryView) -> Unit,
     theme: ThemeChoice, autoNow: AppTheme, onTheme: (ThemeChoice) -> Unit,
     fallingFx: Boolean, onFallingFx: (Boolean) -> Unit,
+    photoSuggest: Boolean = true, onPhotoSuggest: (Boolean) -> Unit = {},
     backup: @Composable () -> Unit = {},
     onOpenBin: () -> Unit = {},
 ) {
@@ -106,6 +107,23 @@ fun SettingsScreen(
                 Switch(checked = fallingFx, onCheckedChange = null)
             }
         }
+        Header("Receipts", top = 20.dp)
+        Surface(
+            shape = RoundedCornerShape(22.dp), color = Color.White,
+            border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth().toggleable(value = photoSuggest, role = Role.Switch, onValueChange = onPhotoSuggest),
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Photo suggestions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Offers a pack photo for branded receipt lines. Product names are sent to Open Food Facts; you can turn this off.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = photoSuggest, onCheckedChange = null)
+            }
+        }
+
         Header("Backup", top = 20.dp)
         backup()
 
