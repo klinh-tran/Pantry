@@ -44,18 +44,20 @@ class DataVersionTest {
         assertTrue(before.contentEquals(file.readBytes()))
     }
 
-    @Test fun roomModeDataIsVersion4AndAV3BuildShowsTheNewerVersionScreen() {
-        assertEquals(4L, DataVersion.supported) // this build: schema 4 (room mode)
+    @Test fun roomModeDataIsVersion5AndOlderBuildsShowTheNewerVersionScreen() {
+        assertEquals(5L, DataVersion.supported) // this build: schema 5 (bin = 4, room mode = 5)
         val file = File(dir, "pantry.db")
         JdbcSqliteDriver("jdbc:sqlite:${file.path}").use { d ->
             PantryDatabase.Schema.create(d)
             d.execute(null, "PRAGMA user_version = ${PantryDatabase.Schema.version}", 0)
         }
         val stored = DataVersion.fromHeader(header(file))
-        assertEquals(4L, stored)
-        // The v1.0.0 release only knows schema 3: it must show the "newer version" screen, not open the data.
+        assertEquals(5L, stored)
+        // v1.0.0 knows schema 3 and v1.1.0 schema 4: both must show the "newer version" screen, not open the data.
         val V1_0_0_SUPPORTED = 3L
+        val V1_1_0_SUPPORTED = 4L
         assertTrue(DataVersion.isNewer(stored, V1_0_0_SUPPORTED))
+        assertTrue(DataVersion.isNewer(stored, V1_1_0_SUPPORTED))
         assertFalse(DataVersion.isNewer(stored, DataVersion.supported)) // and this build opens it normally
     }
 

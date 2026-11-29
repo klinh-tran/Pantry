@@ -1,0 +1,5 @@
+-- Version 4 -> 5: room mode (after the v4 bin). Only new nullable / defaulted columns, so nothing existing changes.
+-- Existing items have location NULL here (binned ones too); StockRepo.placeUnplaced then stores each one's suggested home.
+ALTER TABLE StockItem ADD COLUMN location TEXT;
+ALTER TABLE StockItem ADD COLUMN shelfOrder INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE Product ADD COLUMN home TEXT;

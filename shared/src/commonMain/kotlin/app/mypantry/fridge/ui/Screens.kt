@@ -79,6 +79,7 @@ fun PantryScreen(
     entries: List<PantryEntry>, view: PantryView?, today: LocalDate, query: String, onQuery: (String) -> Unit,
     onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit,
     showBackupReminder: Boolean = false, onBackUp: () -> Unit = {}, onDismissReminder: () -> Unit = {},
+    actions: RowActions? = null,
 ) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,7 +100,7 @@ fun PantryScreen(
         when (view) {
             null -> return@Column // setting not loaded yet; avoids flashing the wrong layout
             PantryView.Pages -> {
-                if (groups.isNotEmpty()) PagesView(groups.values.toList(), today, query, onEdit, onDelta)
+                if (groups.isNotEmpty()) PagesView(groups.values.toList(), today, query, onEdit, onDelta, actions)
                 return@Column
             }
             PantryView.Scroll, PantryView.Room -> Unit // the room is drawn by App (RoomScreen)
@@ -114,25 +115,24 @@ fun PantryScreen(
                         modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 6.dp),
                     )
                 }
-                items(group, key = { it.stock.id }) { e ->
-                    ItemCard(e, today, onClick = { onEdit(e) }, onDelta = { onDelta(e, it) })
-                }
+                items(group, key = { it.stock.id }) { e -> ActionItemCard(e, today, onEdit, onDelta, actions) }
             }
         }
     }
 }
 
 @Composable
-fun EatSoonScreen(entries: List<PantryEntry>, today: LocalDate, onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit) {
+fun EatSoonScreen(
+    entries: List<PantryEntry>, today: LocalDate, onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit,
+    actions: RowActions? = null,
+) {
     val soon = entries.eatSoonEntries(today)
     if (soon.isEmpty()) {
         EmptyMessage(if (entries.isEmpty()) "Nothing to eat up yet." else "Nothing needs eating soon.")
         return
     }
     LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(soon, key = { it.stock.id }) { e ->
-            ItemCard(e, today, onClick = { onEdit(e) }, onDelta = { onDelta(e, it) })
-        }
+        items(soon, key = { it.stock.id }) { e -> ActionItemCard(e, today, onEdit, onDelta, actions) }
     }
 }
 

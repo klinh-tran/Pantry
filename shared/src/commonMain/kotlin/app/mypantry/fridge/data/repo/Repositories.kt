@@ -8,6 +8,8 @@ import app.mypantry.fridge.db.Category
 import app.mypantry.fridge.db.PantryDatabase
 import app.mypantry.fridge.db.Product
 import app.mypantry.fridge.db.StockItem
+import app.mypantry.fridge.domain.BIN_DAYS
+import app.mypantry.fridge.domain.DAY_MS
 import app.mypantry.fridge.domain.PantryEntry
 import app.mypantry.fridge.domain.Streak
 import app.mypantry.fridge.domain.FieldLimits
@@ -367,7 +369,7 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
     fun undoUseUp(u: UsedUp, settings: SettingsRepo, photoPath: String? = u.line.userPhotoPath) = db.transaction {
         val s = u.line
         requireStock(s.qty, s.useByDays, s.unit, s.note)
-        q.insertWithId(s.id, s.productId, s.qty, s.unit, s.addedOn, s.useByDays, s.useByDate, photoPath, s.note, s.showOwnPhoto, s.location, s.shelfOrder)
+        q.insertWithId(s.id, s.productId, s.qty, s.unit, s.addedOn, s.useByDays, s.useByDate, photoPath, s.note, s.showOwnPhoto, null, s.location, s.shelfOrder)
         settings.restore(Streak.KEY, u.streakBefore)
         settings.restore(Streak.SAVED_KEY, u.savedBefore)
     }
@@ -438,16 +440,73 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         true
     }
 
+    // ---------- Recently deleted (the bin) ----------
+
+    /**
+     * "Delete": moves a pantry line to the bin at [at] (epoch ms). Its photo, product and dates are
+     * kept, so Restore puts it back as it was. False (nothing changed) if it was gone or already binned.
+     */
+    fun moveToBin(id: Long, at: Long): Boolean = db.transactionWithResult {
+        require(at >= 0) { "Deleted time must not be negative" }
+        q.moveToBin(at, id)
+        q.selectById(id).executeAsOneOrNull()?.deletedAt == at
+    }
+
+    /** Puts a binned line back in the pantry. False if it isn't in the bin (restored or purged meanwhile). */
+    fun restore(id: Long): Boolean = db.transactionWithResult {
+        val inBin = q.selectById(id).executeAsOneOrNull()?.deletedAt != null
+        if (inBin) q.restoreFromBin(id)
+        inBin
+    }
+
+    /**
+     * "Delete forever" for one binned line. Returns its photo path (the caller deletes the file if no
+     * other line uses it), or null. Pantry lines are never touched.
+     */
+    fun deleteForever(id: Long): String? = db.transactionWithResult {
+        val line = q.selectById(id).executeAsOneOrNull()?.takeIf { it.deletedAt != null } ?: return@transactionWithResult null
+        q.deleteFromBin(id)
+        line.userPhotoPath
+    }
+
+    /**
+     * Removes bin lines deleted more than [BIN_DAYS] days before [now] (epoch ms), in one transaction.
+     * Returns their photo paths (delete the files no other line uses).
+     */
+    fun purgeBin(now: Long): List<String> = db.transactionWithResult {
+        val cutoff = now - BIN_DAYS * DAY_MS
+        val photos = q.binPathsOlderThan(cutoff).executeAsList().mapNotNull { it }
+        q.purgeBinOlderThan(cutoff)
+        photos
+    }
+
+    fun observeBin(): Flow<List<PantryEntry>> =
+        q.selectBin { id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto, deletedAt,
+                      location, shelfOrder,
+                      name, brand, variant, barcode, categoryId, officialImageUrl, home,
+                      categoryName, categoryEmoji, categorySortOrder ->
+            PantryEntry(
+                stock = StockItem(id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto, deletedAt, location, shelfOrder),
+                product = Product(productId, name, brand, variant, barcode, categoryId, officialImageUrl, home),
+                categoryName = categoryName, categoryEmoji = categoryEmoji, categorySortOrder = categorySortOrder,
+            )
+        }.asFlow().mapToList(ctx)
+
+    /** Lines in the pantry (the bin not counted). */
+    fun liveCount(): Long = q.countLive().executeAsOne()
+
     fun byId(id: Long): StockItem? = q.selectById(id).executeAsOneOrNull()
+    /** Every line, the bin included (backups, photo bookkeeping). */
     fun all(): List<StockItem> = q.selectAll().executeAsList()
     fun observeAll(): Flow<List<StockItem>> = q.selectAll().asFlow().mapToList(ctx)
+    /** The pantry: every line not in the bin. */
     fun observeEntries(): Flow<List<PantryEntry>> =
         q.selectAllWithProduct { id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto,
                                  location, shelfOrder,
                                  name, brand, variant, barcode, categoryId, officialImageUrl, home,
                                  categoryName, categoryEmoji, categorySortOrder ->
             PantryEntry(
-                stock = StockItem(id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto, location, shelfOrder),
+                stock = StockItem(id, productId, qty, unit, addedOn, useByDays, useByDate, userPhotoPath, note, showOwnPhoto, null, location, shelfOrder),
                 product = Product(productId, name, brand, variant, barcode, categoryId, officialImageUrl, home),
                 categoryName = categoryName, categoryEmoji = categoryEmoji, categorySortOrder = categorySortOrder,
             )

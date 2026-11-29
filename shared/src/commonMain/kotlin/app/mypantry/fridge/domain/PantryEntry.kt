@@ -128,7 +128,8 @@ fun List<HaveAmount>.label(): String = joinToString(" and ") { a -> formatQty(a.
 /**
  * THE "eat soon" rule, the only one in the app: some left, and a use-by within [EAT_SOON_DAYS]
  * days (or already past). The Eat soon tab, the mascot, Ideas, and the kitchen room's dots, door
- * badge and TalkBack labels all use it.
+ * badge and TalkBack labels all use it. A "Usually best within" suggestion, once saved, is a use-by
+ * like any other and goes through this rule too.
  */
 fun PantryEntry.eatSoon(today: kotlinx.datetime.LocalDate): Boolean =
     stock.qty > 0 && (stock.daysLeft(today) ?: return false) <= EAT_SOON_DAYS

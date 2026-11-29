@@ -35,6 +35,8 @@ class AppContainer(
     val photos = backupPlatform.photos
     /** One-time shrink of big photos saved before shrinking existed (and after a restore). */
     val photoShrink = PhotoShrinkPass(stock, settings, photos, photoShrinker)
+    /** "Clear all data" (Settings). */
+    val wipe = DataWipe(db, photos)
     /** Built on first scan, so no network client is created at launch. */
     val lookup by lazy {
         BarcodeLookupService(db, offFetcher ?: KtorOffFetcher(pantryHttpClient())) { Clock.System.todayIn(TimeZone.currentSystemDefault()) }

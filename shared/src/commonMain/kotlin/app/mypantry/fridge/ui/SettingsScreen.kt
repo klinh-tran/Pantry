@@ -43,6 +43,7 @@ fun SettingsScreen(
     theme: ThemeChoice, autoNow: AppTheme, onTheme: (ThemeChoice) -> Unit,
     fallingFx: Boolean, onFallingFx: (Boolean) -> Unit,
     backup: @Composable () -> Unit = {},
+    onOpenBin: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Header("Pantry view")
@@ -107,6 +108,11 @@ fun SettingsScreen(
         }
         Header("Backup", top = 20.dp)
         backup()
+
+        Header("Recently deleted", top = 20.dp)
+        androidx.compose.material3.OutlinedButton(onClick = onOpenBin, modifier = Modifier.fillMaxWidth()) { Text("Recently deleted ›") }
+        Text(app.mypantry.fridge.domain.BIN_NOTE, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
 
         Header("About & credits", top = 20.dp)
         AboutCredits()

@@ -100,12 +100,14 @@ fun App(container: AppContainer) {
     val saveResult by vm.saveResult.collectAsStateWithLifecycle()
     val savedCount by vm.savedCount.collectAsStateWithLifecycle()
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    // System back closes Settings. Only composed while Settings is open, so a platform
+    var showBin by rememberSaveable { mutableStateOf(false) } // "Recently deleted", inside Settings
+    val closeSettingsPage = { if (showBin) showBin = false else showSettings = false }
+    // System back closes Settings (or its Recently deleted page first). Only composed while Settings is open, so a platform
     // without a back dispatcher can't fail on launch.
     if (showSettings) {
         NavigationEventHandler(
             state = rememberNavigationEventState(NavigationEventInfo.None),
-            onBackCompleted = { showSettings = false },
+            onBackCompleted = { closeSettingsPage() },
         )
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -123,7 +125,14 @@ fun App(container: AppContainer) {
     var editing by rememberSaveable(stateSaver = NullableItemFormSaver) { mutableStateOf<ItemForm?>(null) }
     val today by vm.today.collectAsStateWithLifecycle()
     val onEdit = { e: PantryEntry -> editing = e.toForm() }
-    val onDelta = { e: PantryEntry, d: Double -> vm.adjustQty(e.stock.id, d) }
+    // "Used up?" after the minus takes an item to 0: the item, its name and the amount before (for Cancel).
+    var zeroId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var zeroName by rememberSaveable { mutableStateOf("") }
+    var zeroBefore by rememberSaveable { mutableStateOf(0.0) }
+    val onDelta = { e: PantryEntry, d: Double ->
+        if (app.mypantry.fridge.domain.reachesZero(e.stock.qty, d)) { zeroId = e.stock.id; zeroName = e.product.name; zeroBefore = e.stock.qty }
+        vm.adjustQty(e.stock.id, d)
+    }
     val startAdding = { vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); adding = true }
     val autoNow = autoTheme(today)
     val choice = themeChoice
@@ -137,6 +146,9 @@ fun App(container: AppContainer) {
     val reducedMotion = rememberReducedMotion()
     // Decorative motion (falling effects and M5 animations) follows both reduced-motion and the effects switch.
     val motion = !reducedMotion && (fallingFx ?: true)
+    val rowActions = app.mypantry.fridge.ui.RowActions(
+        motion, onUseUp = { vm.useUp(it.stock.id, animate = motion) }, onDelete = { vm.deleteToBin(it.stock.id) },
+    )
 
     val scheme = androidx.compose.runtime.remember(theme) { themeColorScheme(theme) }
     MaterialTheme(colorScheme = scheme) {
@@ -144,9 +156,9 @@ fun App(container: AppContainer) {
         Scaffold(
             topBar = {
                 if (!immersive) TopAppBar(
-                    title = { Text(if (showSettings) "Settings" else tabs[tab].second) },
+                    title = { Text(if (showSettings && showBin) "Recently deleted" else if (showSettings) "Settings" else tabs[tab].second) },
                     navigationIcon = {
-                        if (showSettings) TextButton(onClick = { showSettings = false }) { Text("‹ Back") }
+                        if (showSettings) TextButton(onClick = { closeSettingsPage() }) { Text("‹ Back") }
                         else Box(Modifier.padding(start = 8.dp).size(52.dp)) { Mascot(theme, mood, 52.dp) }
                     },
                     actions = {
@@ -178,6 +190,11 @@ fun App(container: AppContainer) {
             Box(Modifier.padding(padding)) {
               CompositionLocalProvider(LocalPoofingId provides poofingId) {
                 when {
+                    showSettings && showBin -> {
+                        val bin by vm.bin.collectAsStateWithLifecycle()
+                        val nowMillis = androidx.compose.runtime.remember(bin, today) { kotlin.time.Clock.System.now().toEpochMilliseconds() }
+                        app.mypantry.fridge.ui.BinScreen(bin, nowMillis, onRestore = vm::restoreFromBin, onDeleteForever = vm::deleteForever)
+                    }
                     showSettings -> SettingsScreen(
                         pantryView ?: PantryView.Scroll, vm::setPantryView,
                         choice, autoNow, vm::setTheme, fallingFx ?: true, vm::setFallingFx,
@@ -188,7 +205,16 @@ fun App(container: AppContainer) {
                                 onImport = pickers.import, onDismiss = vm::dismissBackup,
                                 onExportWithoutPhotos = vm::exportWithoutPhotos,
                             )
+                            app.mypantry.fridge.ui.ClearAllDataSection(
+                                enabled = backup !is BackupUi.Busy,
+                                onExportFirst = { pickers.export(vm.backupFileName()) },
+                                onClear = {
+                                    vm.clearAllData()
+                                    editing = null; query = ""; tab = 0; showBin = false; showSettings = false // back to the empty pantry
+                                },
+                            )
                         },
+                        onOpenBin = { showBin = true },
                     )
                     roomMode -> Column {
                         if (backupReminder && !roomFull) {
@@ -207,9 +233,9 @@ fun App(container: AppContainer) {
                     tab == 0 -> PantryScreen(
                         entries, pantryView, today, query, { query = it }, onEdit, onDelta,
                         showBackupReminder = backupReminder, onBackUp = { showSettings = true },
-                        onDismissReminder = vm::dismissBackupReminder,
+                        onDismissReminder = vm::dismissBackupReminder, actions = rowActions,
                     )
-                    tab == 1 -> EatSoonScreen(entries, today, onEdit, onDelta)
+                    tab == 1 -> EatSoonScreen(entries, today, onEdit, onDelta, rowActions)
                     else -> {
                         // Collected only while this tab shows, so the matching only runs when needed.
                         val ideas by vm.ideas.collectAsStateWithLifecycle()
@@ -240,6 +266,15 @@ fun App(container: AppContainer) {
             else -> Unit
         }
         CheerBanner(cheer, motion, onDone = vm::clearCheer)
+        zeroId?.let { id ->
+            val close = { zeroId = null }
+            app.mypantry.fridge.ui.UsedUpDialog(
+                zeroName,
+                onRemove = { close(); vm.deleteToBin(id) },
+                onKeep = close,
+                onCancel = { close(); vm.setQty(id, zeroBefore) },
+            )
+        }
       }
         editing?.let { form ->
             EditSheet(

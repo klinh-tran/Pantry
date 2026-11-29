@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.mypantry.fridge.db.Category
 import app.mypantry.fridge.domain.formatQty
+import app.mypantry.fridge.domain.text
 import app.mypantry.fridge.domain.UseByEdit
 import app.mypantry.fridge.domain.shortLabel
 import app.mypantry.fridge.domain.FieldLimits
@@ -77,7 +78,9 @@ fun EditSheet(
     var f by rememberSaveable(initial, stateSaver = ItemFormSaver) { mutableStateOf(initial) }
     // New items follow the suggestion from the name (else "Other") until the user picks;
     // categories may arrive after the sheet opens. Nothing is saved until they tap the button.
+    // New items also get a "Usually best within" use-by while none is entered (marked Suggested, always editable).
     val form = f.withSuggestedCategory(categories).let { if (it.categoryId == null) it.copy(categoryId = categories.otherId()) else it }
+        .withSuggestedUseBy(categories)
     val categoryId = form.categoryId
     val category = categories.firstOrNull { it.id == categoryId }
     val suggested = form.categoryGuessed && form.suggestedCategoryName() != null
@@ -185,12 +188,13 @@ fun EditSheet(
                 )
             }
             val addedOn = f.addedOn ?: today()
-            val useBy = f.useBy
-            LabeledRow("Use within (days)") {
+            val useBy = form.useBy
+            val useBySuggested = SUGGESTED_USE_BY in form.suggested
+            LabeledRow(suggestedLabel("Use within (days)", useBySuggested)) {
                 Stepper(
                     useBy.days?.toString() ?: "—", "use-by days",
-                    onMinus = { f = f.withUseBy(useBy.earlier()) },
-                    onPlus = { f = f.withUseBy(useBy.later(addedOn)) },
+                    onMinus = { f = f.withChosenUseBy(useBy.earlier()) },
+                    onPlus = { f = f.withChosenUseBy(useBy.later(addedOn)) },
                     minusEnabled = useBy.days != null || useBy.date != null,
                 )
             }
@@ -205,7 +209,15 @@ fun EditSheet(
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                if (date != null) TextButton(onClick = { f = f.withUseBy(UseByEdit(null, null)) }) { Text("Clear") }
+                if (date != null) TextButton(onClick = { f = f.withChosenUseBy(UseByEdit(null, null)) }) { Text("Clear") }
+            }
+            // "Usually best within": pre-filled on new items; an item you already have is never changed unless you tap "Use this".
+            val hint = form.useWithinSuggestion(categories)
+            if (hint != null && (useBySuggested || (form.stockId != null && form.hasNoUseBy))) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(hint.text(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    if (!useBySuggested) TextButton(onClick = { f = f.withUseThis(categories) }) { Text("Use this") }
+                }
             }
 
             if (place != null && onMoveTo != null && f.stockId != null) {

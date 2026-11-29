@@ -19,7 +19,7 @@ class RoomLayoutTest {
         name: String, category: String = CategoryNames.OTHER, location: String? = null, order: Long = 0,
         qty: Double = 1.0, useBy: LocalDate? = null, home: String? = null, id: Long = nextId++,
     ) = PantryEntry(
-        StockItem(id, id, qty, null, today, null, useBy, null, "", false, location, order),
+        StockItem(id, id, qty, null, today, null, useBy, null, "", false, null, location, order),
         Product(id, name, "", "", null, 1, null, home), category, "📦", 0,
     )
 

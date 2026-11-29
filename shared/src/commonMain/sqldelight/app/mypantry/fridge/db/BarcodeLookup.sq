@@ -20,3 +20,6 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 count:
 SELECT COUNT(*) FROM BarcodeLookup;
+
+deleteAll:
+DELETE FROM BarcodeLookup;

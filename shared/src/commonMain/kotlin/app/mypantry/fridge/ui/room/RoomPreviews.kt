@@ -23,7 +23,7 @@ private fun sample(): List<PantryEntry> {
     var id = 0L
     fun e(name: String, emoji: String, loc: String?, qty: Double = 1.0, days: Int? = null) = (++id).let { i ->
         PantryEntry(
-            StockItem(i, i, qty, null, previewToday, days?.toLong(), null, null, "", false, loc, i),
+            StockItem(i, i, qty, null, previewToday, days?.toLong(), null, null, "", false, null, loc, i),
             Product(i, name, "", "", null, 1, null, null), "Other", emoji, 0,
         )
     }

@@ -81,7 +81,7 @@ class BackupService(
             }
             StockRow(
                 s.id, s.productId, s.qty, s.unit, s.addedOn.toString(), s.useByDays, s.useByDate?.toString(), entry, s.note, s.showOwnPhoto,
-                location = s.location, shelfOrder = s.shelfOrder,
+                deletedAt = s.deletedAt, location = s.location, shelfOrder = s.shelfOrder,
             )
         }
         val file = BackupFile(
@@ -228,6 +228,7 @@ class BackupService(
     private fun applyRows(c: BackupContents, mode: ImportMode, dryRun: Boolean, written: MutableList<String>): ImportSummary {
         val f = c.file
         var s = ImportSummary()
+        val nowMillis = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
         // Categories: same name (any case) is the same category; new ones go after the existing ones.
         val existingCats = db.categoryQueries.selectAll().executeAsList()
@@ -276,9 +277,11 @@ class BackupService(
             val pid = productIds.getValue(row.productId)
             val addedOn = LocalDate.parse(row.addedOn)
             val useByDate = row.useByDate?.let { LocalDate.parse(it) }
-            val key = listOf(pid, row.qty, row.unit, addedOn, row.useByDays, useByDate, row.note)
+            // A deleted time in the future (another phone's clock) counts from now, so it is still purged after 14 days.
+            val deletedAt = row.deletedAt?.coerceAtMost(nowMillis)
+            val key = listOf(pid, row.qty, row.unit, addedOn, row.useByDays, useByDate, row.note, deletedAt)
             if (mode == ImportMode.Merge) {
-                val same = db.stockItemQueries.countSame(pid, row.qty, row.unit, addedOn, row.useByDays, useByDate, row.note).executeAsOne()
+                val same = db.stockItemQueries.countSame(pid, row.qty, row.unit, addedOn, row.useByDays, useByDate, row.note, deletedAt).executeAsOne()
                 val free = same - (inserted[key] ?: 0) - (absorbed[key] ?: 0)
                 if (free > 0) {
                     absorbed[key] = (absorbed[key] ?: 0) + 1
@@ -292,11 +295,13 @@ class BackupService(
             }
             if (photoPath != null) s = s.copy(photosAdded = s.photosAdded + 1)
             // Room place as saved; none (older backups) or unknown = placed below by its suggested home.
+            // A binned line keeps its place too, so Restore puts it back where it was.
             val location = Zone.fromStored(row.location)
-            stock.add(
+            val newId = stock.add(
                 pid, addedOn, row.qty, row.unit, row.useByDays, useByDate, photoPath, row.note, row.showOwnPhoto,
                 location = location, shelfOrder = location?.let { clampShelfOrder(row.shelfOrder) },
             )
+            if (deletedAt != null) stock.moveToBin(newId, deletedAt)
             inserted[key] = (inserted[key] ?: 0) + 1
             s = s.copy(stockAdded = s.stockAdded + 1)
         }
@@ -360,6 +365,7 @@ fun validateBackup(f: BackupFile): String? {
         if (s.productId !in productIds) return "an item's product is missing"
         if (!s.qty.isFinite() || s.qty < 0) return "an item has a negative or invalid quantity"
         if ((s.useByDays ?: 0) < 0) return "an item has negative use-by days"
+        if ((s.deletedAt ?: 0) < 0) return "an item has a bad deleted time"
         if (runCatching { LocalDate.parse(s.addedOn) }.isFailure) return "an item has a bad date"
         if (s.useByDate != null && runCatching { LocalDate.parse(s.useByDate) }.isFailure) return "an item has a bad use-by date"
         if (s.photo != null && !isSafePhotoEntry(s.photo)) return "an item has a bad photo name"

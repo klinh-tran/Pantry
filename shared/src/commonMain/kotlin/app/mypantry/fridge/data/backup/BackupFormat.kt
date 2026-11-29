@@ -55,7 +55,7 @@ data class BackupFile(
 data class ProductRow(
     val id: Long, val name: String, val brand: String = "", val variant: String = "",
     val barcode: String? = null, val categoryId: Long, val officialImageUrl: String? = null,
-    /** Added in schema 4 (room mode): the zone the user keeps it in. Missing or unknown = none. */
+    /** Added in schema 5 (room mode; the early Room mode builds called it 4): the zone the user keeps it in. Missing or unknown = none. */
     val home: String? = null,
 )
 
@@ -68,8 +68,10 @@ data class StockRow(
     val note: String = "",
     /** Added in schema 3; older backups have none and get the default (Open Food Facts image). */
     val showOwnPhoto: Boolean = false,
+    /** Added in schema 4: in "Recently deleted" since (epoch ms), or null = in the pantry (all older backups). */
+    val deletedAt: Long? = null,
     /**
-     * Added in schema 4 (room mode). Missing or unknown = not placed: the item gets its suggested
+     * Added in schema 5 (room mode). Missing or unknown = not placed: the item gets its suggested
      * home on import. [shelfOrder] is clamped to 0..MAX_SHELF_ORDER.
      */
     val location: String? = null,
