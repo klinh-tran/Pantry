@@ -11,14 +11,17 @@ Free to run: no accounts, no subscriptions, no backend, no analytics.
 - **Eat soon**: everything sorted by use-by date, most urgent first.
 - **Ideas**: meal ideas from what you have, using built-in recipes on the phone. No AI service.
 - **Add items** by name, barcode scan, photo of the label or a receipt / self-checkout photo. Nothing is saved until you review and confirm it, and every field is editable.
+- **Receipt photo suggestions**: for branded receipt lines, the app can offer a pack photo from Open Food Facts. Tap **Use photo** or dismiss it. Can be turned off in Settings (see Privacy).
 - **Search** tells you "You have N! Don't buy" when you already have something.
 - **Themes**: Classic fridge plus festival themes (Christmas, Tết, Mid-Autumn, Halloween, Bonfire Night, Easter), chosen automatically by date or by hand. Optional falling effects. Reduced-motion settings are respected.
 - **Backup**: export everything (with photos) to one .zip file, and import it again by merging or replacing.
+- **Recently deleted**: deleted items go to a bin for 14 days, where you can restore them or delete them for good. Each delete can also be undone straight away.
 
 ## Versions
 
-- **v1.0** (tag `v1.0.0`, branch `main`): list and pages views.
-- **v2.0** (branch `v2-room-mode`): adds the Kitchen room view. Upgrading keeps all your items; each one is put in its suggested place the first time the app opens. A v2.0 backup can't be opened by v1.0.
+- **v1.1.8** (branch `main`, tag `v1.1.8`): list and pages views.
+- **v2.1.10** (branch `v2-room-mode`, tag `v2.1.10`): adds the Kitchen room view. Upgrading from v1.x keeps all your items; each one is put in its suggested place the first time the app opens. v1.x backups import into v2, but a v2 backup can't be imported by v1.x.
+- **`release-v2`**: v2 set up for a signed, shrunk release build. The signing key and its passwords are never in this repository; they are read from your own untracked `local.properties` or environment variables. A debug build installs next to the release app as "Pantry (debug)", with its own separate data.
 
 ## Building
 
@@ -40,7 +43,9 @@ On Windows, use `gradlew.bat` (or Git Bash). iOS (`iosApp/`) needs a Mac with Xc
 ## Privacy
 
 - Your pantry stays on your phone, in the app's private storage. Nothing is backed up to the cloud. Use **Settings → Export backup** to keep a copy.
-- When you scan a barcode, **only the barcode number** is sent to [Open Food Facts](https://openfoodfacts.org) to look up the product. Product images are loaded from Open Food Facts too. Requests use HTTPS and a generic app User-Agent.
+- When you scan a barcode, **only the barcode number** is sent to [Open Food Facts](https://openfoodfacts.org) to look up the product.
+- **Receipt photo suggestions** (on by default; turn off under **Settings → Photo suggestions**): for branded lines on a receipt, the app searches Open Food Facts for a pack photo. Only the cleaned product words are sent, for example "pepsi max", with sizes, prices and offer words removed. Nothing else from the receipt is sent: no photos, shop, prices or dates. Each product is searched at most once per receipt, and no suggestion is used unless you tap **Use photo**.
+- Product images are loaded from Open Food Facts. All requests use HTTPS and a generic app User-Agent.
 - Barcode and text reading use **Google ML Kit**, which runs on the phone. Camera images and recognised text are processed on the device. ML Kit sends **usage and performance metrics to Google** (see the [ML Kit terms](https://developers.google.com/ml-kit/terms)).
 - Photos are stripped of metadata (location, camera details) before they are stored.
 
@@ -48,8 +53,9 @@ On Windows, use `gradlew.bat` (or Git Bash). iOS (`iosApp/`) needs a Mac with Xc
 
 - Product data from **[Open Food Facts](https://openfoodfacts.org)**, available under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). Product images are under [CC BY-SA](https://creativecommons.org/licenses/by-sa/3.0/). Thanks to all Open Food Facts contributors.
 - Barcode scanning and text recognition: **Google ML Kit** ([ML Kit Terms of Service](https://developers.google.com/ml-kit/terms)).
-- Open-source libraries: Kotlin, Compose Multiplatform, AndroidX, CameraX, SQLDelight, Ktor, OkHttp, Okio, Coil and kotlinx libraries (Apache License 2.0); SLF4J (MIT).
-- Mascot and icon artwork were made for this project.
+- Google Play services libraries used by ML Kit: play-services-base, play-services-basement, play-services-tasks and odml:image ([Android Software Development Kit License](https://developer.android.com/studio/terms)).
+- Open-source libraries: Kotlin, Compose Multiplatform, AndroidX, CameraX, SQLDelight, Ktor, OkHttp, Okio, Coil, kotlinx and other Apache-2.0 libraries (Apache License 2.0); SLF4J (MIT); parts of CameraX (BSD).
+- The mascots and app icons are original artwork made for this project.
 - Built with **[Claude Code](https://claude.com/claude-code)**.
 
 ## Licence
