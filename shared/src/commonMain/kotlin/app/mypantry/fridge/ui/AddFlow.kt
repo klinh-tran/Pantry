@@ -9,6 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +34,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -62,7 +66,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -116,7 +123,33 @@ fun AddFlow(
     // A new line's starting values (from a scan or photo) and the note shown above the form.
     var draft by rememberSaveable(stateSaver = NullableItemFormSaver) { mutableStateOf<ItemForm?>(null) }
     var sheetNote by rememberSaveable { mutableStateOf<String?>(null) }
-    val leaveCamera = { onCancelLookup(); stage = if (lines.isEmpty()) AddStage.Choose else AddStage.Review }
+    // Review's undo bar after ×, "Remove lines marked Check this" or "Clear all lines": the lines taken
+    // off and their places (survives rotation). Only the list changes; nothing is saved until Confirm.
+    var undoSeq by rememberSaveable { mutableStateOf(0L) }
+    var undoShowing by rememberSaveable { mutableStateOf(false) }
+    var undoText by rememberSaveable { mutableStateOf("") }
+    var undoForms by rememberSaveable(stateSaver = ItemFormListSaver) { mutableStateOf(emptyList<ItemForm>()) }
+    var undoPlaces by rememberSaveable { mutableStateOf("") }
+    val takeOff = { r: Pair<List<ItemForm>, RemovedLines>? ->
+        if (r != null) {
+            lines = r.first
+            staggered = minOf(staggered, lines.size)
+            undoForms = r.second.removed.map { it.second }
+            undoPlaces = r.second.removed.joinToString(",") { it.first.toString() }
+            undoText = r.second.text
+            undoSeq += 1
+            undoShowing = true
+        }
+    }
+    val putBack = {
+        if (undoShowing) {
+            val places = undoPlaces.split(',').filter { it.isNotEmpty() }.map { it.toInt() }
+            lines = ReviewBulk.restore(lines, RemovedLines(places.zip(undoForms), undoText))
+            undoShowing = false
+        }
+    }
+    LaunchedEffect(stage) { if (stage != AddStage.Review) undoShowing = false }
+    val leaveCamera ={ onCancelLookup(); stage = if (lines.isEmpty()) AddStage.Choose else AddStage.Review }
     // Receipt photos waiting to be read, in order (newline-separated, so it survives rotation).
     var receiptPhotosText by rememberSaveable { mutableStateOf("") }
     val receiptPhotos = receiptPhotosText.split('\n').filter { it.isNotEmpty() }
@@ -214,7 +247,12 @@ fun AddFlow(
                 lines = lines, categories = categories, saving = saving, motion = motion, staggered = staggered,
                 error = (saveResult as? SaveResult.Failed)?.message,
                 onChange = { i, f -> lines = lines.toMutableList().also { it[i] = f } },
-                onRemove = { i -> lines = lines.toMutableList().also { it.removeAt(i) }; staggered = minOf(staggered, lines.size) },
+                onRemove = { i -> takeOff(ReviewBulk.removeAt(lines, i)) },
+                onRemoveCheckThis = { takeOff(ReviewBulk.removeCheckThis(lines)) },
+                onClearAll = { takeOff(ReviewBulk.clearAll(lines)) },
+                undoBar = {
+                    if (undoShowing) ReviewUndoBar(undoSeq, undoText, motion, onUndo = putBack, onHide = { undoShowing = false })
+                },
                 onEditDetails = { sheetFor = it },
                 photos = photos, onDismissPhoto = onDismissPhoto,
                 onAddLine = { draft = null; sheetNote = null; sheetFor = NEW_LINE },
@@ -352,14 +390,17 @@ private fun SourceCard(title: String, sub: String, primary: Boolean = false, onC
     else Card(shape = shape, colors = colors, border = border, modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 0.6f }) { body() }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReviewLines(
     lines: List<ItemForm>, categories: List<Category>, saving: Boolean, motion: Boolean, staggered: Int, error: String?,
     onChange: (Int, ItemForm) -> Unit, onRemove: (Int) -> Unit, onEditDetails: (Int) -> Unit,
     onAddLine: () -> Unit, onBack: () -> Unit, onConfirm: () -> Unit,
     photos: PhotoSuggestUi = PhotoSuggestUi(), onDismissPhoto: (String) -> Unit = {},
+    onRemoveCheckThis: () -> Unit = {}, onClearAll: () -> Unit = {}, undoBar: @Composable () -> Unit = {},
 ) {
     val count = lines.count { it.name.isNotBlank() }
+    val checkCount = lines.count { it.showsCheckThis() }
     val valid = count > 0 && lines.all { it.name.isBlank() || (it.canSave && it.qty > 0) }
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp)) {
@@ -389,6 +430,28 @@ private fun ReviewLines(
                     modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
                 ) { Text("⚠️ $error", fontWeight = FontWeight.Bold, modifier = Modifier.padding(14.dp)) }
             }
+            // Bulk remove: no dialog, the undo bar brings them back. They wrap under each other at large font sizes.
+            if (lines.isNotEmpty()) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (checkCount > 0) {
+                        OutlinedButton(
+                            onClick = onRemoveCheckThis, enabled = !saving,
+                            modifier = Modifier.heightIn(min = ReviewSpace.TOUCH_DP.dp).semantics {
+                                contentDescription = "Remove lines marked Check this, ${linesText(checkCount)}"
+                            },
+                        ) { Text("Remove lines marked Check this") }
+                    }
+                    OutlinedButton(
+                        onClick = onClearAll, enabled = !saving,
+                        modifier = Modifier.heightIn(min = ReviewSpace.TOUCH_DP.dp).semantics {
+                            contentDescription = "Clear all lines, ${linesText(lines.size)}"
+                        },
+                    ) { Text("Clear all lines", color = MaterialTheme.colorScheme.error) }
+                }
+            }
             lines.forEachIndexed { i, f ->
                 key(i) {
                     SlideIn(motion, delayMs = if (i < staggered) i * 120 else 0) {
@@ -401,6 +464,7 @@ private fun ReviewLines(
             }
             OutlinedButton(onClick = onAddLine, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("+ Add a missing line") }
         }
+        undoBar() // above Confirm, never over a line
         Surface(tonalElevation = 2.dp) {
             Button(
                 onClick = onConfirm, enabled = valid && !saving,
@@ -467,6 +531,28 @@ private fun PackPhotoCard(itemName: String, p: app.mypantry.fridge.domain.PackPh
     }
 }
 
+/**
+ * The review's "Removed Milk. Undo" bar: the shared [UndoBar] (swipe away, waits while held), timed
+ * like the pantry's ([app.mypantry.fridge.domain.MessageTimer]). The Add flow covers the main
+ * screen's bar, so it has its own.
+ */
+@Composable
+private fun ReviewUndoBar(id: Long, text: String, motion: Boolean, onUndo: () -> Unit, onHide: () -> Unit) {
+    val now = { kotlin.time.Clock.System.now().toEpochMilliseconds() }
+    val shownAt = remember(id) { now() }
+    var heldSince by remember(id) { mutableStateOf<Long?>(null) }
+    var releasedAt by remember(id) { mutableStateOf<Long?>(null) }
+    val hide by rememberUpdatedState(onHide)
+    LaunchedEffect(id, heldSince, releasedAt) {
+        delay((app.mypantry.fridge.domain.MessageTimer.deadline(shownAt, heldSince, releasedAt) - now()).coerceAtLeast(0))
+        hide()
+    }
+    UndoBar(
+        UndoUi(id, text), motion, onUndo = onUndo, onHide = onHide,
+        onHold = { heldSince = now(); releasedAt = null }, onRelease = { heldSince = null; releasedAt = now() },
+    )
+}
+
 /** Demo "slideIn": 40dp from the right and faded, to place, over 0.4s. */
 @Composable
 private fun SlideIn(motion: Boolean, delayMs: Int, content: @Composable () -> Unit) {
@@ -475,6 +561,7 @@ private fun SlideIn(motion: Boolean, delayMs: Int, content: @Composable () -> Un
     Box(Modifier.graphicsLayer { translationX = (1f - t.value) * 40.dp.toPx(); alpha = t.value }) { content() }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReviewLine(
     f: ItemForm, categories: List<Category>, onChange: (ItemForm) -> Unit, onRemove: () -> Unit, onDetails: () -> Unit,
@@ -495,17 +582,45 @@ private fun ReviewLine(
                     TextButton(onClick = onDetails) { Text("Details") }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(f.name, { onChange(f.copy(name = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_NAME).withSuggestedCategory(categories).withSuggestedUseBy(categories)) }, label = { Text(suggestedLabel("Item name", SUGGESTED_NAME in f.suggested)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(f.brand, { onChange(f.copy(brand = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_BRAND)) }, label = { Text(suggestedLabel("Brand", SUGGESTED_BRAND in f.suggested)) }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(f.variant, { onChange(f.copy(variant = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_VARIANT)) }, label = { Text(suggestedLabel("Flavour / type", SUGGESTED_VARIANT in f.suggested)) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(f.name, { onChange(f.copy(name = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_NAME).withSuggestedCategory(categories).withSuggestedUseBy(categories)) }, label = { Text(suggestedLabel("Item name", SUGGESTED_NAME in f.suggested), maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    // Labels stay on one line: side by side only when both fit, else under each other.
+                    val brandLabel = suggestedLabel("Brand", SUGGESTED_BRAND in f.suggested)
+                    val variantLabel = suggestedLabel("Flavour / type", SUGGESTED_VARIANT in f.suggested)
+                    val brandField: @Composable (Modifier) -> Unit = { m ->
+                        OutlinedTextField(f.brand, { onChange(f.copy(brand = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_BRAND)) }, label = { Text(brandLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = m)
+                    }
+                    val variantField: @Composable (Modifier) -> Unit = { m ->
+                        OutlinedTextField(f.variant, { onChange(f.copy(variant = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_VARIANT)) }, label = { Text(variantLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = m)
+                    }
+                    val measurer = rememberTextMeasurer()
+                    val labelStyle = MaterialTheme.typography.bodyLarge // an empty box shows its label at this size
+                    val density = LocalDensity.current
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val widest = remember(brandLabel, variantLabel, labelStyle, density) {
+                            listOf(brandLabel, variantLabel).maxOf { with(density) { measurer.measure(it, labelStyle, maxLines = 1).size.width.toDp().value } }
+                        }
+                        if (stackBrandAndFlavour(maxWidth.value, widest)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(ReviewSpace.FIELD_GAP_DP.dp)) {
+                                brandField(Modifier.fillMaxWidth()); variantField(Modifier.fillMaxWidth())
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(ReviewSpace.FIELD_GAP_DP.dp)) {
+                                brandField(Modifier.weight(1f)); variantField(Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
             photo?.let { (key, p) ->
                 PackPhotoCard(f.name.ifBlank { "this line" }, p, motion, onUse = { onChange(f.withPackPhoto(p)) }, onDismiss = { onDismissPhoto(key) })
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Wraps: when the chip leaves no room (long or "Suggested" category, large font), the −/+/× group
+            // moves under it as one piece, at the right, so every button stays on screen.
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ReviewSpace.GAP_DP.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 var open by remember { mutableStateOf(false) }
                 Box {
                     Surface(
@@ -530,14 +645,15 @@ private fun ReviewLine(
                         }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                Stepper(
-                    formatQty(f.qty), f.name.ifBlank { "line" },
-                    onMinus = { onChange(f.copy(qty = (f.qty - 1).coerceAtLeast(1.0))) },
-                    onPlus = { onChange(f.copy(qty = f.qty + 1)) }, minusEnabled = f.qty > 1,
-                )
-                TextButton(onClick = onRemove, modifier = Modifier.semantics { contentDescription = "Remove line" }) {
-                    Text("×", style = MaterialTheme.typography.titleLarge, color = cs.error, modifier = Modifier.clearAndSetSemantics {})
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    Stepper(
+                        formatQty(f.qty), f.name.ifBlank { "line" },
+                        onMinus = { onChange(f.copy(qty = (f.qty - 1).coerceAtLeast(1.0))) },
+                        onPlus = { onChange(f.copy(qty = f.qty + 1)) }, minusEnabled = f.qty > 1,
+                    )
+                    IconButton(onClick = onRemove, modifier = Modifier.size(ReviewSpace.TOUCH_DP.dp).semantics { contentDescription = "Remove line" }) {
+                        Text("×", fontSize = iconTextSize(24.dp), color = cs.error, modifier = Modifier.clearAndSetSemantics {})
+                    }
                 }
             }
             val hint = if (SUGGESTED_USE_BY in f.suggested) f.useWithinSuggestion(categories) else null
