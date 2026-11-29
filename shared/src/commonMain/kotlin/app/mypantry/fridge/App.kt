@@ -187,7 +187,7 @@ fun App(container: AppContainer) {
                             BackupSection(
                                 backup, pickers.available,
                                 onExport = { pickers.export(vm.backupFileName()) },
-                                onImport = pickers.import, onDismiss = vm::dismissBackup,
+                                onImport = pickers.import, onDismiss = vm::dismissBackup, motion = motion,
                                 onExportWithoutPhotos = vm::exportWithoutPhotos,
                             )
                             app.mypantry.fridge.ui.ClearAllDataSection(

@@ -47,7 +47,7 @@ import app.mypantry.fridge.data.backup.ImportMode
 @Composable
 fun BackupSection(
     state: BackupUi, available: Boolean, onExport: () -> Unit, onImport: () -> Unit, onDismiss: () -> Unit,
-    onExportWithoutPhotos: () -> Unit = {},
+    onExportWithoutPhotos: () -> Unit = {}, motion: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val busy = state is BackupUi.Busy
@@ -67,12 +67,14 @@ fun BackupSection(
             is BackupUi.PhotosTooBig -> state.text to true
             else -> null to false
         }
-        if (text != null) {
+        // A result ("Added 5 items.", "Backup saved…", an error) goes with OK or a swipe; the photos
+        // question needs a choice, so it only goes with its buttons; "Working…" stays.
+        if (text != null) androidx.compose.runtime.key(state) { SwipeToDismiss(motion, onDismiss, enabled = state is BackupUi.Message) { a11y ->
             Surface(
                 color = if (error) cs.errorContainer else cs.secondaryContainer,
                 contentColor = if (error) cs.onErrorContainer else cs.onSecondaryContainer,
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.then(a11y),
             ) {
                 if (state is BackupUi.PhotosTooBig) {
                     Column(Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)) {
@@ -87,7 +89,7 @@ fun BackupSection(
                     if (!busy) TextButton(onClick = onDismiss) { Text("OK") }
                 }
             }
-        }
+        } }
     }
 }
 
