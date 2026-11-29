@@ -16,11 +16,16 @@ import androidx.compose.ui.unit.dp
 
 /** "Used up Milk. Undo", shown for a few seconds after "Use up" (the view model times it). */
 @Composable
-fun UndoBar(undo: UndoUi, motion: Boolean, onUndo: () -> Unit, onHide: () -> Unit) = androidx.compose.runtime.key(undo.id) {
+fun UndoBar(
+    undo: UndoUi, motion: Boolean, onUndo: () -> Unit, onHide: () -> Unit,
+    onHold: () -> Unit = {}, onRelease: () -> Unit = {},
+) = androidx.compose.runtime.key(undo.id) {
+    // Safety net: whatever the timer and gestures do, the bar never stays longer than this.
+    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(app.mypantry.fridge.domain.MessageTimer.MAX_MS); onHide() }
     // A message only (e.g. "Everything is already in its place."): no Undo button.
     // Swiping it away only hides it (and ends its undo window); a new message replaces it, never queues.
     val cs = MaterialTheme.colorScheme
-    SwipeToDismiss(motion, onHide) { a11y ->
+    SwipeToDismiss(undo.id, motion, onHide, onHold = onHold, onRelease = onRelease) { a11y ->
     Snackbar(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.then(a11y),
         shape = RoundedCornerShape(18.dp),
