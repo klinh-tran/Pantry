@@ -174,11 +174,12 @@ fun EditSheet(
             var open by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text((category?.let { "${it.emoji}  ${it.name}" } ?: "Choose category") + if (suggested) "  · Suggested" else "")
+                    category?.let { CategoryBadge(it.name, it.emoji, 24.dp); androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp)) }
+                    Text((category?.name ?: "Choose category") + if (suggested) "  · Suggested" else "")
                 }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     categories.forEach { c ->
-                        DropdownMenuItem(text = { Text("${c.emoji}  ${c.name}") }, onClick = { f = f.copy(categoryId = c.id, categoryGuessed = false); open = false })
+                        DropdownMenuItem(text = { Text(c.name) }, leadingIcon = { CategoryBadge(c.name, c.emoji) }, onClick = { f = f.copy(categoryId = c.id, categoryGuessed = false); open = false })
                     }
                 }
             }

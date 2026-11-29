@@ -2,6 +2,9 @@ package app.mypantry.fridge.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -9,11 +12,15 @@ import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,11 +29,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -38,14 +48,16 @@ import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Each revealed button: wide enough for "Use up" / "Delete" on one line at the largest label size. */
-val SWIPE_BUTTON_WIDTH = 104.dp
+/** Each half of the revealed pill: wide enough for the icon and "Use up" / "Delete" side by side, on one line at the largest label size. */
+val SWIPE_BUTTON_WIDTH = 120.dp
+/** The line icon in each half, and the space between it and the label. */
+val SWIPE_ICON_SIZE = 18.dp
+val SWIPE_ICON_GAP = 6.dp
+/** Inner padding at each side of a half. */
+val SWIPE_HALF_PADDING = 8.dp
 private val SWIPE_GAP = 8.dp
-/** Width of the revealed "Use up" + "Delete" buttons, with the gap between and after them. */
-private val REVEAL_WIDTH = SWIPE_BUTTON_WIDTH * 2 + SWIPE_GAP * 2
-
-/** "Use up" green (white text on it: 5.1:1); "Delete" uses the theme's error red. */
-val USE_UP_GREEN = androidx.compose.ui.graphics.Color(0xFF2E7D32)
+/** Width of the revealed pill (both halves), with the gap after it. */
+private val REVEAL_WIDTH = SWIPE_BUTTON_WIDTH * 2 + SWIPE_GAP
 
 /** Largest the labels grow with the system font size; beyond it they stay this size so a word never breaks. */
 const val SWIPE_LABEL_MAX_SCALE = 1.3f
@@ -81,14 +93,11 @@ fun SwipeActionsRow(
     Box {
         if (open) {
             // Behind the row, on the left (revealed by swiping right). Only there while showing, so TalkBack never finds hidden buttons.
-            Row(
-                Modifier.matchParentSize(),
-                horizontalArrangement = Arrangement.spacedBy(SWIPE_GAP), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RevealButton("✓", "Use up", USE_UP_GREEN, androidx.compose.ui.graphics.Color.White) { settleTo(0f); onUseUp() }
-                RevealButton("🗑", "Delete", MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError) {
-                    scope.launch { offset.snapTo(0f) }; onDelete()
-                }
+            Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterStart) {
+                RevealPill(
+                    onUseUp = { settleTo(0f); onUseUp() },
+                    onDelete = { scope.launch { offset.snapTo(0f) }; onDelete() },
+                )
             }
         }
         Box(
@@ -123,27 +132,41 @@ fun SwipeActionsRow(
 }
 
 /**
- * One revealed action: a rounded rectangle the full height of the row, icon above a one-line label.
- * The label grows with the font setting only up to [SWIPE_LABEL_MAX_SCALE], so it never wraps.
+ * The two revealed actions as one rounded pill the full height of the row: "Use up" (pale green)
+ * and "Delete" (pale red), split by a hairline. Each half is its own button with a line icon and a
+ * one-line label side by side; the label grows with the font setting only up to
+ * [SWIPE_LABEL_MAX_SCALE], so it never wraps.
  */
 @Composable
-private fun RevealButton(icon: String, label: String, container: androidx.compose.ui.graphics.Color, content: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
-    val size = swipeLabelSize(LocalDensity.current.fontScale)
-    androidx.compose.material3.Surface(
-        onClick = onClick, color = container, contentColor = content,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-        modifier = Modifier.width(SWIPE_BUTTON_WIDTH).fillMaxHeight().heightIn(min = 48.dp),
+private fun RevealPill(onUseUp: () -> Unit, onDelete: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
+    Row(
+        Modifier.fillMaxHeight().heightIn(min = 48.dp).width(SWIPE_BUTTON_WIDTH * 2)
+            .clip(shape).border(1.dp, cs.outlineVariant, shape),
     ) {
-        androidx.compose.foundation.layout.Column(
-            Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(icon, fontSize = iconTextSize(20.dp), modifier = Modifier.clearAndSetSemantics {})
-            Text(
-                label, fontSize = iconTextSize(size.dp), lineHeight = iconTextSize((size * 1.2f).dp), fontWeight = FontWeight.Bold,
-                maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
-            )
-        }
+        RevealHalf(LineIcons.Check, "Use up", cs.useUpContainer, cs.onUseUpContainer, onUseUp)
+        Box(Modifier.width(1.dp).fillMaxHeight().background(cs.outlineVariant)) // hairline
+        RevealHalf(LineIcons.Trash, "Delete", cs.errorContainer, cs.onErrorContainer, onDelete)
+    }
+}
+
+@Composable
+private fun RowScope.RevealHalf(icon: ImageVector, label: String, container: Color, content: Color, onClick: () -> Unit) {
+    val size = swipeLabelSize(LocalDensity.current.fontScale)
+    Row(
+        Modifier.weight(1f).fillMaxHeight().background(container)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = SWIPE_HALF_PADDING),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Decorative: the label beside it says what it does.
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(SWIPE_ICON_SIZE))
+        Spacer(Modifier.width(SWIPE_ICON_GAP))
+        Text(
+            label, color = content, fontSize = iconTextSize(size.dp), lineHeight = iconTextSize((size * 1.2f).dp),
+            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+        )
     }
 }
 

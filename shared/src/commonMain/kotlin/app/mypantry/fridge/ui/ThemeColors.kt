@@ -33,3 +33,10 @@ fun themeColorScheme(theme: AppTheme): ColorScheme {
         outline = Color(0xFF8F8473), outlineVariant = Color(0xFFF0E4D6),
     )
 }
+
+/** The "Use up" green (Material has no green role): deep text and icon colour. */
+private val USE_UP_INK = Color(0xFF1E5631)
+
+/** "Use up" behind a list row: a pale green blended into the theme's own background, with deep green on it. */
+val ColorScheme.useUpContainer: Color get() = lerp(background, Color(0xFF4CAF50), 0.2f)
+val ColorScheme.onUseUpContainer: Color get() = USE_UP_INK

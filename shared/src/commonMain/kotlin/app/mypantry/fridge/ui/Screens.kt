@@ -109,11 +109,14 @@ fun PantryScreen(
             groups.forEach { (categoryId, group) ->
                 val first = group.first()
                 stickyHeader(key = "h$categoryId") {
-                    Text(
-                        "${first.categoryEmoji}  ${first.categoryName}",
-                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 6.dp),
-                    )
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CategoryBadge(first.categoryName, first.categoryEmoji)
+                        Spacer(Modifier.width(10.dp))
+                        Text(first.categoryName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    }
                 }
                 items(group, key = { it.stock.id }) { e -> ActionItemCard(e, today, onEdit, onDelta, actions) }
             }

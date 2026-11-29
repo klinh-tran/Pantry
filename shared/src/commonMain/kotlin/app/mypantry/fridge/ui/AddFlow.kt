@@ -438,15 +438,18 @@ private fun ReviewLine(f: ItemForm, categories: List<Category>, onChange: (ItemF
                             contentDescription = "Category: ${category?.name ?: "none"}${if (suggested) ", suggested" else ""}. Change"
                         },
                     ) {
-                        Text(
-                            "${category?.emoji ?: ""} ${category?.name ?: "Choose category"}${if (suggested) " · Suggested" else ""} ▾".trim(),
-                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        )
+                        Row(Modifier.padding(start = if (category != null) 8.dp else 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (category != null) { CategoryBadge(category.name, category.emoji, 24.dp); Spacer(Modifier.width(8.dp)) }
+                            Text(
+                                "${category?.name ?: "Choose category"}${if (suggested) " · Suggested" else ""} ▾",
+                                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        }
                     }
                     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                         categories.forEach { c ->
-                            DropdownMenuItem(text = { Text("${c.emoji}  ${c.name}") }, onClick = { onChange(f.copy(categoryId = c.id, categoryGuessed = false).withSuggestedUseBy(categories)); open = false })
+                            DropdownMenuItem(text = { Text(c.name) }, leadingIcon = { CategoryBadge(c.name, c.emoji) }, onClick = { onChange(f.copy(categoryId = c.id, categoryGuessed = false).withSuggestedUseBy(categories)); open = false })
                         }
                     }
                 }
