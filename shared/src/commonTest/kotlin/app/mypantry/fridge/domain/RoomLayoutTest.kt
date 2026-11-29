@@ -400,4 +400,28 @@ class RoomLayoutTest {
         assertTrue(app.mypantry.fridge.ui.room.roomPicture(milk, setOf("https://x/milk.jpg")) is app.mypantry.fridge.ui.room.RoomPicture.Icon)
         assertEquals(app.mypantry.fridge.ui.room.RoomPicture.Emoji("📦"), app.mypantry.fridge.ui.room.roomPicture(e("Zzyzx")))
     }
+
+    @Test fun roomPictureOrderIsPhotoThenDrawingThenFoodEmojiThenCategoryEmoji() {
+        fun pic(entry: PantryEntry, failed: Set<String>? = emptySet()) = app.mypantry.fridge.ui.room.roomPicture(entry, failed)
+        fun withPhoto(entry: PantryEntry) = entry.copy(stock = entry.stock.copy(userPhotoPath = "/photos/x.jpg"))
+        // 1. A real photo wins, even over a drawing.
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.Image("/photos/x.jpg"), pic(withPhoto(e("Bananas"))))
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.Image("/photos/x.jpg"), pic(withPhoto(e("Steak"))))
+        // 2. One of the 17 drawn room foods wins over the emoji (bananas have both).
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.Icon(FoodIcon.Bananas), pic(e("Bananas")))
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.Icon(FoodIcon.Chicken), pic(e("Chicken breasts")))
+        // 3. A recognised food without a drawing: its own colour emoji.
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.FoodEmoji("🥩"), pic(e("Steak")))
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.FoodEmoji("🍄"), pic(e("Chestnut mushrooms")))
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.FoodEmoji("🥒"), pic(e("Cucumber")))
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.FoodEmoji("🍅"), pic(e("Cherry tomatoes")))
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.FoodEmoji("🐟"), pic(e("Salmon fillets")))
+        // A photo that failed to load falls through the same way; pictures off (null) too.
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.FoodEmoji("🥩"), pic(withPhoto(e("Steak")), setOf("/photos/x.jpg")))
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.FoodEmoji("🥩"), pic(withPhoto(e("Steak")), null))
+        // 4. Nothing recognised: the category's emoji, as before.
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.Emoji("📦"), pic(e("Kimchi")))
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.Emoji("📦"), pic(e("Hummus pot")))
+        assertEquals(app.mypantry.fridge.ui.room.RoomPicture.Emoji("📦"), pic(e("")))
+    }
 }

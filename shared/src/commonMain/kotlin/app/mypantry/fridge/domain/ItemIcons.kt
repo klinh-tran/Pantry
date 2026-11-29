@@ -98,22 +98,30 @@ private val potatoPotWords = setOf(
  * its category's icon). Whole words, any case, plurals ("tomatoes", "berries"), receipt shorthand
  * ("CHKN BRST", "BNNA", "MSHRM").
  */
-fun itemIconFor(name: String): ItemIcon? {
+fun itemIconFor(name: String): ItemIcon? = itemMatch(name)?.icon
+
+/** A recognised food: its [icon] and the name's words as matched ([forms]: shorthand expanded, plural-aware, packing and "pot" left out). */
+internal class ItemMatch(val icon: ItemIcon, val forms: List<Set<String>>)
+
+/** [itemIconFor] with the words it matched, so other pictures (Room's colour emoji) follow exactly the same rules. */
+internal fun itemMatch(name: String): ItemMatch? {
     val raw = FoodWords.tokens(name)
     if (raw.isEmpty()) return null
     val packedIn = raw.indexOf("in").takeIf { it > 0 } ?: raw.size
     val kept = raw.take(packedIn)
     // "Pot" is first read as the container it usually is ("salad pots", "noodle pot", "hummus pot")...
     val food = kept.filterNot(::isPot)
-    iconOfWords(food)?.let { return it }
+    val forms = foodForms(food)
+    iconOfForms(forms)?.let { return ItemMatch(it, forms) }
     // ...and as potatoes only when nothing else in the name is a food ("pots", "baby pots", "TS NEW POTS 2KG").
-    if (kept.any(::isPot) && food.all { it in potatoPotWords || it.any(Char::isDigit) }) return ItemIcon.Potato
+    if (kept.any(::isPot) && food.all { it in potatoPotWords || it.any(Char::isDigit) }) return ItemMatch(ItemIcon.Potato, forms)
     return null
 }
 
-private fun iconOfWords(raw: List<String>): ItemIcon? {
-    val words = raw.flatMap { w -> (extraAbbreviations[w] ?: ReceiptText.abbreviations[w] ?: w).split(' ') }
-    val forms = words.map(FoodWords::forms)
+private fun foodForms(raw: List<String>): List<Set<String>> =
+    raw.flatMap { w -> (extraAbbreviations[w] ?: ReceiptText.abbreviations[w] ?: w).split(' ') }.map(FoodWords::forms)
+
+private fun iconOfForms(forms: List<Set<String>>): ItemIcon? {
     fun IconRule.matches() = phrases.any { FoodWords.endOfForms(forms, it) >= 0 }
     // A savoury pie shows its filling ("steak & ale pie" = meat, not the ale or a cupcake); other pies are cake.
     if (FoodWords.endOfForms(forms, pie) >= 0 && !pieDishes.matches() && !sweetPies.matches()) {

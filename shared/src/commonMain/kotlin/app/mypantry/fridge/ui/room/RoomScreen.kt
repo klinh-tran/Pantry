@@ -122,6 +122,7 @@ import app.mypantry.fridge.domain.RoomLayout
 import app.mypantry.fridge.domain.RoomTile
 import app.mypantry.fridge.domain.Zone
 import app.mypantry.fridge.domain.foodIconFor
+import app.mypantry.fridge.domain.itemEmojiFor
 import app.mypantry.fridge.domain.formatQty
 import app.mypantry.fridge.domain.roomLayout
 import app.mypantry.fridge.ui.ItemCard
@@ -742,20 +743,26 @@ private fun CloseStrip(d: Door, first: Boolean, onToggle: (Zone) -> Unit) {
 internal sealed interface RoomPicture {
     data class Image(val model: String) : RoomPicture
     data class Icon(val icon: FoodIcon) : RoomPicture
+    /** A recognised food without a drawing: its own colour emoji ([itemEmojiFor]). */
+    data class FoodEmoji(val emoji: String) : RoomPicture
+    /** Nothing recognised: the category's emoji. */
     data class Emoji(val emoji: String) : RoomPicture
 }
 
 /**
  * The one rule for an item's picture in the room: its photo or Open Food Facts image (the chosen
  * source first, skipping any in [failed] that didn't load), else its drawn food icon, else the
- * category emoji. [failed] null = pictures off (drawings only).
+ * food's own colour emoji (the item matcher recognised it), else the category emoji. [failed]
+ * null = pictures off (drawings only).
  */
 internal fun roomPicture(e: PantryEntry, failed: Set<String>? = emptySet()): RoomPicture {
     if (failed != null) {
         imageOrder(e.product.officialImageUrl, e.stock.userPhotoPath, e.stock.showOwnPhoto)
             .firstOrNull { it !in failed }?.let { return RoomPicture.Image(it) }
     }
-    return foodIconFor(e.product.name)?.let { RoomPicture.Icon(it) } ?: RoomPicture.Emoji(e.categoryEmoji)
+    foodIconFor(e.product.name)?.let { return RoomPicture.Icon(it) }
+    itemEmojiFor(e.product.name)?.let { return RoomPicture.FoodEmoji(it) }
+    return RoomPicture.Emoji(e.categoryEmoji)
 }
 
 /** A tile's TalkBack actions, besides double-tap to edit. */
@@ -892,7 +899,8 @@ private fun Glow(zone: Zone, line: Color, fill: Color) {
 
 /**
  * A tile's picture: the item's photo or Open Food Facts image (following its photo choice), else
- * a drawn food picture matched by name, else the category emoji. A failed image load falls through.
+ * a drawn food picture matched by name, else the food's colour emoji, else the category emoji (both
+ * emoji in the same white circle). A failed image load falls through.
  */
 @Composable
 private fun FoodPicture(e: PantryEntry, size: Dp, photos: Boolean, shadow: Boolean = true) {
@@ -900,6 +908,7 @@ private fun FoodPicture(e: PantryEntry, size: Dp, photos: Boolean, shadow: Boole
     val pic = remember(e, failed, photos) { roomPicture(e, if (photos) failed else null) }
     val model = (pic as? RoomPicture.Image)?.model
     val icon = (pic as? RoomPicture.Icon)?.icon
+    val emoji = (pic as? RoomPicture.FoodEmoji)?.emoji ?: e.categoryEmoji
     when {
         model != null -> Box(Modifier.padding(bottom = 2.dp).size(size - 2.dp)) {
             if (shadow) Box(Modifier.offset(y = 3.dp).matchParentSize().blur(3.dp, BlurredEdgeTreatment.Unbounded)
@@ -921,7 +930,7 @@ private fun FoodPicture(e: PantryEntry, size: Dp, photos: Boolean, shadow: Boole
         else -> Box(
             Modifier.size(size).padding(size / 10).background(Color.White.copy(alpha = 0.6f), CircleShape),
             contentAlignment = Alignment.Center,
-        ) { Text(e.categoryEmoji, fontSize = iconTextSize(size * 0.45f)) }
+        ) { Text(emoji, fontSize = iconTextSize(size * 0.45f)) }
     }
 }
 
