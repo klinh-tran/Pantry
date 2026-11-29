@@ -24,13 +24,6 @@ private val builtInIcons: Map<String, CategoryIcon> = mapOf(
 fun categoryIconFor(name: String): CategoryIcon? = builtInIcons[name.trim().lowercase()]
 
 /**
- * What an item without a picture shows instead ([hasPicture] = an image or photo will load): a
- * built-in category's line icon, or null for its stored emoji (a category the user added, or none).
- */
-fun noPhotoIcon(hasPicture: Boolean, categoryName: String?): CategoryIcon? =
-    if (hasPicture || categoryName == null) null else categoryIconFor(categoryName)
-
-/**
  * A meal idea's icon: the category icon of its main ingredient (meat or fish, veg, bread, salad, a
  * drink). Null = the generic fork-and-knife icon, for mixed dishes whose main part has no clear icon
  * (eggs, rice, noodles, pasta, oats, pancakes: the dairy carton would mislead for eggs).

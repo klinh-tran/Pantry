@@ -61,16 +61,20 @@ fun imageOrder(imageUrl: String?, photoPath: String?, showOwnPhoto: Boolean): Li
 @Composable
 fun ItemImage(
     imageUrl: String?, photoPath: String?, emoji: String, size: Dp = 56.dp, showOwnPhoto: Boolean = false,
-    categoryName: String? = null,
+    categoryName: String? = null, itemName: String? = null,
 ) {
     // Chosen source (official image by default), then the other, then the icon or emoji; a failed load (offline, file gone) falls through.
     var urlFailed by remember(imageUrl) { mutableStateOf(false) }
     var photoFailed by remember(photoPath) { mutableStateOf(false) }
     val model = imageOrder(imageUrl.takeIf { !urlFailed }, photoPath.takeIf { !photoFailed }, showOwnPhoto).firstOrNull()
-    val icon = app.mypantry.fridge.domain.noPhotoIcon(hasPicture = model != null, categoryName)
-    if (icon != null) {
-        IconBadge(LineIcons.of(icon), size)
-        return
+    // No picture: the food's own line icon (updates as a name is typed), else its category's, else the emoji.
+    val fallback = remember(model != null, itemName, categoryName) {
+        app.mypantry.fridge.domain.noPhotoPicture(hasPicture = model != null, itemName, categoryName)
+    }
+    when (fallback) {
+        is app.mypantry.fridge.domain.NoPhotoPicture.Food -> { IconBadge(FoodIcons.of(fallback.icon), size); return }
+        is app.mypantry.fridge.domain.NoPhotoPicture.Category -> { IconBadge(LineIcons.of(fallback.icon), size); return }
+        null -> Unit
     }
     Box(
         Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
@@ -166,7 +170,7 @@ fun ItemCard(entry: PantryEntry, today: LocalDate, onClick: () -> Unit, onDelta:
     Card(Modifier.fillMaxWidth().then(poofMod).then(modifier).clickable(onClickLabel = "Edit ${entry.product.name}", onClick = onClick)) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ItemImage(entry.product.officialImageUrl, entry.stock.userPhotoPath, entry.categoryEmoji, showOwnPhoto = entry.stock.showOwnPhoto, categoryName = entry.categoryName)
+                ItemImage(entry.product.officialImageUrl, entry.stock.userPhotoPath, entry.categoryEmoji, showOwnPhoto = entry.stock.showOwnPhoto, categoryName = entry.categoryName, itemName = entry.product.name)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(entry.product.name, fontWeight = FontWeight.SemiBold, maxLines = lines, overflow = TextOverflow.Ellipsis)

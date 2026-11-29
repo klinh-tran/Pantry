@@ -200,7 +200,7 @@ object ReceiptText {
     // ---------- Suggesting fields ----------
 
     /** UK supermarket shorthand (Tesco, Sainsbury's, Asda, Morrisons, Aldi, Lidl style). */
-    private val abbreviations: Map<String, String> = mapOf(
+    internal val abbreviations: Map<String, String> = mapOf(
         "mlk" to "milk", "skim" to "skimmed", "skmd" to "skimmed", "s/skim" to "semi skimmed", "whl" to "whole", "whlml" to "wholemeal",
         "wmeal" to "wholemeal", "brd" to "bread", "wht" to "white", "bnns" to "bananas", "bnna" to "banana", "bnnas" to "bananas",
         "tom" to "tomatoes", "toms" to "tomatoes", "pots" to "potatoes", "ptatoes" to "potatoes", "org" to "organic", "fr" to "free",
