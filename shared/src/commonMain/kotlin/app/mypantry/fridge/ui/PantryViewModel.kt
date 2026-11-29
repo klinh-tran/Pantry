@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mypantry.fridge.data.AppContainer
 import app.mypantry.fridge.db.Category
+import app.mypantry.fridge.domain.MessageTimer
 import app.mypantry.fridge.domain.UseWithin
 import app.mypantry.fridge.domain.useWithin
 import app.mypantry.fridge.domain.PantryEntry
@@ -239,7 +240,7 @@ sealed interface ReceiptUi {
 const val UNUSED_PHOTO_AGE_MS = 24L * 60 * 60 * 1000
 
 /** How long "Undo" is offered after "Use up". */
-const val UNDO_MS = 5_000L
+const val UNDO_MS = MessageTimer.SHOW_MS
 
 /** The undo snackbar. */
 data class UndoUi(val id: Long, val text: String)
@@ -386,7 +387,19 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     // ---------- Undo ----------
 
     /** The latest "Use up" ([used]) or "Delete" ([binnedId]), undoable until its timer ends. Main thread only. */
-    private class PendingUndo(val ui: UndoUi, val used: UsedUp?, val binnedId: Long? = null, var timer: Job? = null)
+    private class PendingUndo(
+        val ui: UndoUi, val used: UsedUp?, val binnedId: Long? = null, val shownAt: Long,
+        var timer: Job? = null, var heldSince: Long? = null, var releasedAt: Long? = null,
+    )
+    private val clockStart = kotlin.time.TimeSource.Monotonic.markNow()
+    private fun nowMs(): Long = clockStart.elapsedNow().inWholeMilliseconds
+
+    /** (Re)starts [p]'s timer for its [MessageTimer] deadline: 5 s, paused while held, 2 s after release, 10 s at most. */
+    private fun schedule(p: PendingUndo) {
+        p.timer?.cancel()
+        val due = MessageTimer.deadline(p.shownAt, p.heldSince, p.releasedAt)
+        p.timer = viewModelScope.launch { delay((due - nowMs()).coerceAtLeast(0)); finishUndo(p) }
+    }
     @kotlin.concurrent.Volatile private var pendingUndo: PendingUndo? = null
     private var undoSeq = 0L
     private val _undo = MutableStateFlow<UndoUi?>(null)
@@ -398,18 +411,18 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
 
     private fun offerUndo(used: UsedUp?, binnedId: Long?, text: String) {
         pendingUndo?.let { finishUndo(it) } // one at a time: the previous one can't be undone any more
-        val p = PendingUndo(UndoUi(++undoSeq, text), used, binnedId)
+        val p = PendingUndo(UndoUi(++undoSeq, text), used, binnedId, shownAt = nowMs())
         pendingUndo = p
         _undo.value = p.ui
-        p.timer = viewModelScope.launch { delay(UNDO_MS); finishUndo(p) }
+        schedule(p)
     }
 
     /** The undo window is over: now the photo file can go (if no other line uses it). */
     private fun finishUndo(p: PendingUndo) {
+        if (_undo.value?.id == p.ui.id) _undo.value = null // the bar goes, always
         if (pendingUndo !== p) return
         pendingUndo = null
         p.timer?.cancel()
-        if (_undo.value?.id == p.ui.id) _undo.value = null
         val photo = p.used?.line?.userPhotoPath ?: return // a deleted item keeps its photo in the bin
         io { deletePhotoIfUnused(current(photo)) }
     }
@@ -419,7 +432,20 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
      * nothing else happens). Ignored if [id] isn't the one showing.
      */
     fun hideUndo(id: Long) {
-        pendingUndo?.takeIf { it.ui.id == id }?.let { finishUndo(it) }
+        val p = pendingUndo
+        if (p != null && p.ui.id == id) finishUndo(p) else if (_undo.value?.id == id) _undo.value = null
+    }
+
+    /** A finger is on the snackbar: its timer waits (but never past [MessageTimer.MAX_MS]). */
+    fun holdUndo(id: Long) {
+        val p = pendingUndo?.takeIf { it.ui.id == id } ?: return
+        p.heldSince = nowMs(); schedule(p)
+    }
+
+    /** The finger lifted (and the bar came back): it goes [MessageTimer.AFTER_RELEASE_MS] later. */
+    fun releaseUndo(id: Long) {
+        val p = pendingUndo?.takeIf { it.ui.id == id } ?: return
+        p.heldSince = null; p.releasedAt = nowMs(); schedule(p)
     }
 
     /** Puts the used-up item back with its quantity, photo, dates and brand/flavour, and the streak as it was. */

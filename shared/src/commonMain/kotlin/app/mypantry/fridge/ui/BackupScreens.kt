@@ -69,7 +69,7 @@ fun BackupSection(
         }
         // A result ("Added 5 items.", "Backup saved…", an error) goes with OK or a swipe; the photos
         // question needs a choice, so it only goes with its buttons; "Working…" stays.
-        if (text != null) androidx.compose.runtime.key(state) { SwipeToDismiss(motion, onDismiss, enabled = state is BackupUi.Message) { a11y ->
+        if (text != null) androidx.compose.runtime.key(state) { SwipeToDismiss(state, motion, onDismiss, enabled = state is BackupUi.Message) { a11y ->
             Surface(
                 color = if (error) cs.errorContainer else cs.secondaryContainer,
                 contentColor = if (error) cs.onErrorContainer else cs.onSecondaryContainer,

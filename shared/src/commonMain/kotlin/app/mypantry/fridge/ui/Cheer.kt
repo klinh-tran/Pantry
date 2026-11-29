@@ -43,7 +43,7 @@ fun CheerBanner(cheer: Cheer?, motion: Boolean, onDone: (Long) -> Unit) {
         // Held cheers (e.g. "Added N" during the hop) start counting only once released.
         LaunchedEffect(cheer.held) { if (!cheer.held) { delay(CHEER_MS); onDone(cheer.id) } }
         Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 72.dp, start = 24.dp, end = 24.dp), contentAlignment = Alignment.TopCenter) {
-          SwipeToDismiss(motion, onDismiss = { onDone(cheer.id) }) { a11y ->
+          SwipeToDismiss(cheer.id, motion, onDismiss = { onDone(cheer.id) }) { a11y ->
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 shape = RoundedCornerShape(22.dp), shadowElevation = 6.dp,
