@@ -96,8 +96,13 @@ fun App(container: AppContainer) {
     val streak by vm.streak.collectAsStateWithLifecycle()
     var adding by rememberSaveable { mutableStateOf(false) }
     val backup by vm.backup.collectAsStateWithLifecycle()
-    var exportCancels by rememberSaveable { mutableIntStateOf(0) } // the save picker came back without a file
-    val pickers = app.mypantry.fridge.ui.rememberBackupPickers(onExportTo = vm::exportTo, onImportFrom = vm::importFrom, onExportCancelled = { exportCancels++ })
+    // The save picker got a file / came back without one ("Export first" in Clear all follows these).
+    var exportStarts by rememberSaveable { mutableIntStateOf(0) }
+    var exportCancels by rememberSaveable { mutableIntStateOf(0) }
+    val exportsDone by vm.exportsDone.collectAsStateWithLifecycle()
+    val pickers = app.mypantry.fridge.ui.rememberBackupPickers(
+        onExportTo = { exportStarts++; vm.exportTo(it) }, onImportFrom = vm::importFrom, onExportCancelled = { exportCancels++ },
+    )
     val platformContext = coil3.compose.LocalPlatformContext.current
     val saveResult by vm.saveResult.collectAsStateWithLifecycle()
     val savedCount by vm.savedCount.collectAsStateWithLifecycle()
@@ -203,7 +208,7 @@ fun App(container: AppContainer) {
                                 onExportWithoutPhotos = vm::exportWithoutPhotos,
                             )
                             app.mypantry.fridge.ui.ClearAllDataSection(
-                                enabled = backup !is BackupUi.Busy, backup = backup, exportCancels = exportCancels,
+                                enabled = backup !is BackupUi.Busy, backup = backup, exportStarts = exportStarts, exportCancels = exportCancels, exportsDone = exportsDone,
                                 onExportFirst = { pickers.export(vm.backupFileName()) },
                                 onClear = {
                                     // Product pictures cached from Open Food Facts go too (memory and disk).

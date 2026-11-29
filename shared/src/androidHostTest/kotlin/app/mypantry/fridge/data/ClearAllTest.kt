@@ -87,7 +87,9 @@ class ClearAllTest {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { PantryDatabase.Schema.create(it) }
         val db2 = createDatabase(driver)
         CategoryRepo(db2).seedIfEmpty()
-        assertEquals(0, DataWipe(db2, Photos().also { it.files.clear() }) { driver.execute(null, "VACUUM", 0) }.clearAll())
+        var vacuumed = false // set only if VACUUM itself didn't throw (clearAll ignores a failed compact)
+        assertEquals(0, DataWipe(db2, Photos().also { it.files.clear() }) { driver.execute(null, "VACUUM", 0); vacuumed = true }.clearAll())
+        assertTrue(vacuumed)
         assertEquals(SeedCategories.size, CategoryRepo(db2).all().size)
     }
 

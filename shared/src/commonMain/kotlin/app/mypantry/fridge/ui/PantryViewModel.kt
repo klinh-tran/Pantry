@@ -668,6 +668,10 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
      * Streams the zip (snapshot read in the writer, so it's consistent) to where the user chose.
      * Too many photos: nothing is written and "Export without photos" is offered for the same file.
      */
+    private val _exportsDone = MutableStateFlow(0)
+    /** Goes up each time an export finishes (saved, failed or photos too big), after [backup] shows its result. */
+    val exportsDone: StateFlow<Int> = _exportsDone.asStateFlow()
+
     fun exportTo(sink: ByteSink, withPhotos: Boolean = true) {
         if (backupBusy()) return
         _backup.value = BackupUi.Busy(if (withPhotos) "Saving backup…" else "Saving backup without photos…")
@@ -686,6 +690,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                 sink.discard()
                 BackupUi.Message("Couldn't save the backup. ${friendly(e)}", error = true)
             }
+            _exportsDone.value += 1
         }
     }
 
