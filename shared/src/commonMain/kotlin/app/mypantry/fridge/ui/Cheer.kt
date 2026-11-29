@@ -5,10 +5,15 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,7 +34,7 @@ import kotlinx.coroutines.delay
 
 const val CHEER_MS = 2600L
 
-fun streakLabel(days: Int): String = if (days == 1) "🔥 1-day streak" else "🔥 $days-day streak"
+fun streakLabel(days: Int): String = if (days == 1) "1-day streak" else "$days-day streak"
 
 /** Small celebration pill at the top; pops in (when [motion]) and hides itself after [CHEER_MS], or when swiped away. */
 @Composable
@@ -57,9 +62,14 @@ fun CheerBanner(cheer: Cheer?, motion: Boolean, onDone: (Long) -> Unit) {
                     },
             ) {
                 Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("🎉 ${cheer.message}", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Decorative: the message says it all.
+                        Icon(LineIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(cheer.message, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                    }
                     cheer.streak?.takeIf { it > 0 }?.let {
-                        Text(streakLabel(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold)
+                        Text(streakLabel(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

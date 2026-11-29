@@ -22,6 +22,13 @@ object LineIcons {
         icon("Check") { line { moveTo(5f, 12.5f); lineTo(10f, 17.5f); lineTo(19f, 7f) } }
     }
 
+    val CheckCircle: ImageVector by lazy {
+        icon("CheckCircle") {
+            line { circle(12f, 12f, 9f) }
+            line { moveTo(8f, 12.5f); lineTo(11f, 15.5f); lineTo(16f, 9.5f) }
+        }
+    }
+
     val Trash: ImageVector by lazy {
         icon("Trash") {
             line { moveTo(4f, 7f); lineTo(20f, 7f) }
