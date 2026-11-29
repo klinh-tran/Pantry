@@ -1,0 +1,22 @@
+{
+    "format": "pantry-backup",
+    "schemaVersion": 4,
+    "exportedOn": "2026-11-28T18:02:11Z",
+    "categories": [
+        { "id": 1, "name": "Fruit & veg", "emoji": "🥦", "sortOrder": 0 },
+        { "id": 3, "name": "Dairy & eggs", "emoji": "🥛", "sortOrder": 2 },
+        { "id": 6, "name": "Frozen", "emoji": "🧊", "sortOrder": 5 }
+    ],
+    "products": [
+        { "id": 11, "name": "Semi-skimmed milk", "brand": "Cravendale", "variant": "2L", "barcode": "5000128000017", "categoryId": 3, "officialImageUrl": null, "home": "fridge" },
+        { "id": 12, "name": "Peas", "brand": "", "variant": "frozen 900g", "barcode": null, "categoryId": 6, "officialImageUrl": null, "home": null },
+        { "id": 13, "name": "Bananas", "brand": "", "variant": "", "barcode": null, "categoryId": 1, "officialImageUrl": null, "home": "counter" }
+    ],
+    "stock": [
+        { "id": 21, "productId": 11, "qty": 2.0, "unit": null, "addedOn": "2026-11-27", "useByDays": 5, "useByDate": null, "photo": null, "note": "Top shelf", "showOwnPhoto": false, "location": "fridge", "shelfOrder": 1001 },
+        { "id": 22, "productId": 12, "qty": 1.0, "unit": "bags", "addedOn": "2026-11-20", "useByDays": null, "useByDate": "2027-05-01", "photo": null, "note": "", "showOwnPhoto": false, "location": "freezer", "shelfOrder": 0 },
+        { "id": 23, "productId": 13, "qty": 6.0, "unit": null, "addedOn": "2026-11-28", "useByDays": null, "useByDate": null, "photo": null, "note": "", "showOwnPhoto": false, "location": null, "shelfOrder": 0 }
+    ],
+    "aliases": [ { "rawText": "crvndl semi 2l", "productId": 11 } ],
+    "settings": [ { "key": "pantryView", "value": "room" }, { "key": "theme", "value": "classic" } ]
+}
