@@ -16,10 +16,12 @@ import androidx.compose.ui.unit.dp
 
 /** "Used up Milk. Undo", shown for a few seconds after "Use up" (the view model times it). */
 @Composable
-fun UndoBar(undo: UndoUi, onUndo: () -> Unit) {
+fun UndoBar(undo: UndoUi, motion: Boolean, onUndo: () -> Unit, onHide: () -> Unit) = androidx.compose.runtime.key(undo.id) {
+    // Swiping it away only hides it (and ends its undo window); a new message replaces it, never queues.
     val cs = MaterialTheme.colorScheme
+    SwipeToDismiss(motion, onHide) { a11y ->
     Snackbar(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.then(a11y),
         shape = RoundedCornerShape(18.dp),
         containerColor = cs.inverseSurface,
         contentColor = cs.inverseOnSurface,
@@ -27,4 +29,5 @@ fun UndoBar(undo: UndoUi, onUndo: () -> Unit) {
             TextButton(onClick = onUndo) { Text("Undo", fontWeight = FontWeight.ExtraBold, color = cs.primaryContainer) }
         },
     ) { Text(undo.text, fontWeight = FontWeight.SemiBold) }
+    }
 }

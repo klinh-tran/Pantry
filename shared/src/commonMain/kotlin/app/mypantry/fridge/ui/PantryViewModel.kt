@@ -414,6 +414,14 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         io { deletePhotoIfUnused(current(photo)) }
     }
 
+    /**
+     * The snackbar was swiped away: the same as its time running out (it can't be undone any more,
+     * nothing else happens). Ignored if [id] isn't the one showing.
+     */
+    fun hideUndo(id: Long) {
+        pendingUndo?.takeIf { it.ui.id == id }?.let { finishUndo(it) }
+    }
+
     /** Puts the used-up item back with its quantity, photo, dates and brand/flavour, and the streak as it was. */
     fun undoUseUp(id: Long) {
         val p = pendingUndo?.takeIf { it.ui.id == id } ?: return

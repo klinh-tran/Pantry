@@ -31,7 +31,7 @@ const val CHEER_MS = 2600L
 
 fun streakLabel(days: Int): String = if (days == 1) "🔥 1-day streak" else "🔥 $days-day streak"
 
-/** Small celebration pill at the top; pops in (when [motion]) and hides itself after [CHEER_MS]. */
+/** Small celebration pill at the top; pops in (when [motion]) and hides itself after [CHEER_MS], or when swiped away. */
 @Composable
 fun CheerBanner(cheer: Cheer?, motion: Boolean, onDone: (Long) -> Unit) {
     cheer ?: return
@@ -43,11 +43,12 @@ fun CheerBanner(cheer: Cheer?, motion: Boolean, onDone: (Long) -> Unit) {
         // Held cheers (e.g. "Added N" during the hop) start counting only once released.
         LaunchedEffect(cheer.held) { if (!cheer.held) { delay(CHEER_MS); onDone(cheer.id) } }
         Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 72.dp, start = 24.dp, end = 24.dp), contentAlignment = Alignment.TopCenter) {
+          SwipeToDismiss(motion, onDismiss = { onDone(cheer.id) }) { a11y ->
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 shape = RoundedCornerShape(22.dp), shadowElevation = 6.dp,
                 modifier = Modifier
-                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .semantics { liveRegion = LiveRegionMode.Polite }.then(a11y)
                     .graphicsLayer {
                         val p = pop.value
                         scaleX = 0.6f + 0.4f * p; scaleY = 0.6f + 0.4f * p
@@ -62,6 +63,7 @@ fun CheerBanner(cheer: Cheer?, motion: Boolean, onDone: (Long) -> Unit) {
                     }
                 }
             }
+          }
         }
     }
 }

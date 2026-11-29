@@ -170,7 +170,7 @@ fun App(container: AppContainer) {
             floatingActionButton = {
                 if (!showSettings && tab != 2) ExtendedFloatingActionButton(onClick = { vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); adding = true }) { Text("+ Add") }
             },
-            snackbarHost = { undo?.let { u -> UndoBar(u, onUndo = { vm.undoUseUp(u.id) }) } },
+            snackbarHost = { undo?.let { u -> UndoBar(u, motion, onUndo = { vm.undoUseUp(u.id) }, onHide = { vm.hideUndo(u.id) }) } },
         ) { padding ->
             Box(Modifier.padding(padding)) {
               CompositionLocalProvider(LocalPoofingId provides poofingId) {
