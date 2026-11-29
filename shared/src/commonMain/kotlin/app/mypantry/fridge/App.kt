@@ -111,7 +111,14 @@ fun App(container: AppContainer) {
     var editing by rememberSaveable(stateSaver = NullableItemFormSaver) { mutableStateOf<ItemForm?>(null) }
     val today by vm.today.collectAsStateWithLifecycle()
     val onEdit = { e: PantryEntry -> editing = e.toForm() }
-    val onDelta = { e: PantryEntry, d: Double -> vm.adjustQty(e.stock.id, d) }
+    // "Used up?" after the minus takes an item to 0: the item, its name and the amount before (for Cancel).
+    var zeroId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var zeroName by rememberSaveable { mutableStateOf("") }
+    var zeroBefore by rememberSaveable { mutableStateOf(0.0) }
+    val onDelta = { e: PantryEntry, d: Double ->
+        if (app.mypantry.fridge.domain.reachesZero(e.stock.qty, d)) { zeroId = e.stock.id; zeroName = e.product.name; zeroBefore = e.stock.qty }
+        vm.adjustQty(e.stock.id, d)
+    }
     val autoNow = autoTheme(today)
     val choice = themeChoice
     if (choice == null) { // settings not read yet: plain background, no theme flash
@@ -124,6 +131,9 @@ fun App(container: AppContainer) {
     val reducedMotion = rememberReducedMotion()
     // Decorative motion (falling effects and M5 animations) follows both reduced-motion and the effects switch.
     val motion = !reducedMotion && (fallingFx ?: true)
+    val rowActions = app.mypantry.fridge.ui.RowActions(
+        motion, onUseUp = { vm.useUp(it.stock.id, animate = motion) }, onDelete = { vm.deleteToBin(it.stock.id) },
+    )
 
     val scheme = androidx.compose.runtime.remember(theme) { themeColorScheme(theme) }
     MaterialTheme(colorScheme = scheme) {
@@ -186,9 +196,9 @@ fun App(container: AppContainer) {
                     tab == 0 -> PantryScreen(
                         entries, pantryView, today, query, { query = it }, onEdit, onDelta,
                         showBackupReminder = backupReminder, onBackUp = { showSettings = true },
-                        onDismissReminder = vm::dismissBackupReminder,
+                        onDismissReminder = vm::dismissBackupReminder, actions = rowActions,
                     )
-                    tab == 1 -> EatSoonScreen(entries, today, onEdit, onDelta)
+                    tab == 1 -> EatSoonScreen(entries, today, onEdit, onDelta, rowActions)
                     else -> {
                         // Collected only while this tab shows, so the matching only runs when needed.
                         val ideas by vm.ideas.collectAsStateWithLifecycle()
@@ -219,6 +229,15 @@ fun App(container: AppContainer) {
             else -> Unit
         }
         CheerBanner(cheer, motion, onDone = vm::clearCheer)
+        zeroId?.let { id ->
+            val close = { zeroId = null }
+            app.mypantry.fridge.ui.UsedUpDialog(
+                zeroName,
+                onRemove = { close(); vm.deleteToBin(id) },
+                onKeep = close,
+                onCancel = { close(); vm.setQty(id, zeroBefore) },
+            )
+        }
       }
         editing?.let { form ->
             EditSheet(

@@ -251,6 +251,20 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
     fun adjustQty(stockId: Long, delta: Double) = io { c.stock.adjustQty(stockId, delta); noteChanges() }
+
+    /** Sets an exact amount ("Used up?" → Cancel puts back what it was before the minus). */
+    fun setQty(stockId: Long, qty: Double) = io { c.stock.setQty(stockId, qty); noteChanges() }
+
+    /** "Delete" (swipe, or "Used up?" → Remove): to Recently deleted, with "Undo" for [UNDO_MS]. */
+    fun deleteToBin(stockId: Long) {
+        val name = entries.value.firstOrNull { it.stock.id == stockId }?.product?.name
+        viewModelScope.launch {
+            val moved = withContext(writer) {
+                c.stock.moveToBin(stockId, Clock.System.now().toEpochMilliseconds()).also { if (it) noteChanges() }
+            }
+            if (moved) offerUndo(null, stockId, if (name.isNullOrBlank()) "Moved 1 item to Recently deleted." else "Moved $name to Recently deleted.")
+        }
+    }
     private val _poofingId = MutableStateFlow<Long?>(null)
     /** The card currently playing its poof; it is deleted when the animation ends. */
     val poofingId: StateFlow<Long?> = _poofingId.asStateFlow()
@@ -330,17 +344,20 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
 
     // ---------- Undo ----------
 
-    /** The latest "Use up", undoable until its timer ends. Main thread only. */
-    private class PendingUndo(val ui: UndoUi, val used: UsedUp, var timer: Job? = null)
+    /** The latest "Use up" ([used]) or "Delete" ([binnedId]), undoable until its timer ends. Main thread only. */
+    private class PendingUndo(val ui: UndoUi, val used: UsedUp?, val binnedId: Long? = null, var timer: Job? = null)
     @kotlin.concurrent.Volatile private var pendingUndo: PendingUndo? = null
     private var undoSeq = 0L
     private val _undo = MutableStateFlow<UndoUi?>(null)
     /** The snackbar ("Used up Milk. Undo"), or null. */
     val undo: StateFlow<UndoUi?> = _undo.asStateFlow()
 
-    private fun offerUndo(used: UsedUp, name: String?) {
+    private fun offerUndo(used: UsedUp, name: String?) =
+        offerUndo(used, null, if (name.isNullOrBlank()) "Used up 1 item." else "Used up $name.")
+
+    private fun offerUndo(used: UsedUp?, binnedId: Long?, text: String) {
         pendingUndo?.let { finishUndo(it) } // one at a time: the previous one can't be undone any more
-        val p = PendingUndo(UndoUi(++undoSeq, if (name.isNullOrBlank()) "Used up 1 item." else "Used up $name."), used)
+        val p = PendingUndo(UndoUi(++undoSeq, text), used, binnedId)
         pendingUndo = p
         _undo.value = p.ui
         p.timer = viewModelScope.launch { delay(UNDO_MS); finishUndo(p) }
@@ -352,7 +369,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         pendingUndo = null
         p.timer?.cancel()
         if (_undo.value?.id == p.ui.id) _undo.value = null
-        val photo = p.used.line.userPhotoPath
+        val photo = p.used?.line?.userPhotoPath ?: return // a deleted item keeps its photo in the bin
         io { deletePhotoIfUnused(current(photo)) }
     }
 
@@ -362,11 +379,16 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         pendingUndo = null
         p.timer?.cancel()
         _undo.value = null
+        val used = p.used
+        if (used == null) { // "Delete": back from the bin
+            p.binnedId?.let { id -> io { if (c.stock.restore(id)) noteChanges() } }
+            return
+        }
         viewModelScope.launch(writer) {
             try {
-                c.stock.undoUseUp(p.used, c.settings, photoPath = current(p.used.line.userPhotoPath))
+                c.stock.undoUseUp(used, c.settings, photoPath = current(used.line.userPhotoPath))
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                deletePhotoIfUnused(current(p.used.line.userPhotoPath))
+                deletePhotoIfUnused(current(used.line.userPhotoPath))
                 cheer("Couldn't put it back. Add it again with + Add.")
             }
         }

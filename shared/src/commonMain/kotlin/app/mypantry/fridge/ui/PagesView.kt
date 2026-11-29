@@ -61,6 +61,7 @@ private const val TURN_DEGREES = 58f // matches the demo's rotateY(58deg) page t
 fun PagesView(
     groups: List<List<PantryEntry>>, today: LocalDate, query: String,
     onEdit: (PantryEntry) -> Unit, onDelta: (PantryEntry, Double) -> Unit,
+    actions: RowActions? = null,
 ) {
     val reduced = rememberReducedMotion()
     val pager = rememberPagerState { groups.size }
@@ -105,9 +106,8 @@ fun PagesView(
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(group, key = { it.stock.id }) { e ->
-                            ItemCard(e, today, onClick = { onEdit(e) }, onDelta = { onDelta(e, it) })
-                        }
+                        // Swiping here turns the page, so rows keep only their TalkBack actions (and the item screen's buttons).
+                        items(group, key = { it.stock.id }) { e -> ActionItemCard(e, today, onEdit, onDelta, actions, swipe = false) }
                     }
                 }
             }

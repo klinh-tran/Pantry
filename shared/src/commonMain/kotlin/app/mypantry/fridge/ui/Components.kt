@@ -136,7 +136,7 @@ private fun poofScale(t: Float) = if (t < 0.35f) 1f + 0.06f * (t / 0.35f) else 1
 private fun poofAlpha(t: Float) = if (t < 0.35f) 1f else 1f - (t - 0.35f) / 0.65f
 
 @Composable
-fun ItemCard(entry: PantryEntry, today: LocalDate, onClick: () -> Unit, onDelta: (Double) -> Unit) {
+fun ItemCard(entry: PantryEntry, today: LocalDate, onClick: () -> Unit, onDelta: (Double) -> Unit, modifier: Modifier = Modifier) {
     val poofing = LocalPoofingId.current == entry.stock.id
     val t = remember(entry.stock.id) { Animatable(0f) } // keyed: a reused slot must not inherit a finished poof
     // No reset afterwards: the row is deleted, and snapping back would flash it before the list updates.
@@ -152,7 +152,7 @@ fun ItemCard(entry: PantryEntry, today: LocalDate, onClick: () -> Unit, onDelta:
     val stepper = @Composable {
         Stepper(formatQty(qty), entry.product.name, onMinus = { onDelta(-1.0) }, onPlus = { onDelta(1.0) }, minusEnabled = qty > 0)
     }
-    Card(Modifier.fillMaxWidth().then(poofMod).clickable(onClickLabel = "Edit ${entry.product.name}", onClick = onClick)) {
+    Card(Modifier.fillMaxWidth().then(poofMod).then(modifier).clickable(onClickLabel = "Edit ${entry.product.name}", onClick = onClick)) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ItemImage(entry.product.officialImageUrl, entry.stock.userPhotoPath, entry.categoryEmoji, showOwnPhoto = entry.stock.showOwnPhoto)
