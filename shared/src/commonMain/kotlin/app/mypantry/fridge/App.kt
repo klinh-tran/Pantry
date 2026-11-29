@@ -265,13 +265,15 @@ fun App(container: AppContainer) {
         if (adding) {
             val lookup by vm.lookup.collectAsStateWithLifecycle()
             val receipt by vm.receipt.collectAsStateWithLifecycle()
+            val receiptPhotos by vm.receiptPhotos.collectAsStateWithLifecycle()
             val photoSuggestions by vm.photoSuggestions.collectAsStateWithLifecycle()
             AddFlow(
                 categories, saving, motion, saveResult,
                 lookup = lookup, onScan = vm::lookUp, onLookupUsed = vm::consumeLookup, onCancelLookup = vm::resetLookup,
                 readText = vm::readPhotoText,
                 receipt = receipt, onReadReceipt = vm::readReceipt, onReceiptUsed = vm::consumeReceipt,
-                onCancelReceipt = vm::resetReceipt, onDiscardPhotos = vm::discardPhotos, onReceiptPhotoAdded = vm::receiptPhotoAdded,
+                receiptPhotos = receiptPhotos,
+                onCancelReceipt = vm::resetReceipt, onRemoveReceiptPhoto = vm::removeReceiptPhoto, onReceiptPhotoAdded = vm::receiptPhotoAdded,
                 onConfirm = vm::saveAll,
                 onClose = { adding = false; vm.resetSaveResult(); vm.resetLookup(); vm.resetReceipt(); vm.resetPhotoSuggestions(); vm.releaseCheer() },
                 photos = photoSuggestions, photoSuggestOn = photoSuggestOn,

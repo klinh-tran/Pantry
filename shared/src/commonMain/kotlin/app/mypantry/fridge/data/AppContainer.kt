@@ -8,6 +8,7 @@ import app.mypantry.fridge.data.repo.SettingsRepo
 import app.mypantry.fridge.data.repo.StockRepo
 import app.mypantry.fridge.data.backup.BackupPlatform
 import app.mypantry.fridge.data.backup.BackupService
+import app.mypantry.fridge.data.backup.PhotoStore
 import app.mypantry.fridge.data.lookup.BarcodeLookupService
 import app.mypantry.fridge.data.lookup.KtorOffFetcher
 import app.mypantry.fridge.data.lookup.OffFetcher
@@ -24,6 +25,8 @@ class AppContainer(
     val textReader: TextReader = TextReader.None,
     /** Makes smaller copies of big item photos (Android); none on other platforms yet. */
     photoShrinker: PhotoShrinker = PhotoShrinker.None,
+    /** Receipt and checkout photos, in their own folder (files/receipts on Android), kept only until read. */
+    receiptStore: PhotoStore = ReceiptImages.NoStore,
 ) {
     private val driver = driverFactory.create()
     val db = createDatabase(driver)
@@ -36,8 +39,10 @@ class AppContainer(
     val photos = backupPlatform.photos
     /** One-time shrink of big photos saved before shrinking existed (and after a restore). */
     val photoShrink = PhotoShrinkPass(stock, settings, photos, photoShrinker)
+    /** Receipt photos waiting to be read; deleted on every way out ([ReceiptImages]). */
+    val receiptImages = ReceiptImages(receiptStore)
     /** "Clear all data" (Settings). */
-    val wipe = DataWipe(db, photos) {
+    val wipe = DataWipe(db, photos, receiptImages) {
         driver.execute(null, "VACUUM", 0) // deleted rows don't stay readable inside the file
     }
     /** The one network client, built on first use (a scan or a receipt photo suggestion), not at launch. */

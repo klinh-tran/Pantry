@@ -19,12 +19,17 @@ fun clearAllResultText(photosLeft: Int): String = when (photosLeft) {
 }
 
 /**
- * "Clear all data": every item (the bin too), product, alias, setting and cached lookup goes in one
- * transaction, the 10 categories are seeded again (a first-run pantry), then every stored photo
- * file is deleted and the database file is compacted ([compact], VACUUM), so deleted rows don't
+ * "Clear all data": every item (the bin too), product, saved receipt correction (alias), setting and
+ * cached lookup goes in one transaction, the 10 categories are seeded again (a first-run pantry),
+ * then every stored photo file and any receipt photo still waiting is deleted and the database file is compacted ([compact], VACUUM), so deleted rows don't
  * linger in it. Nothing else is touched: no network, and backups already saved stay where they are.
  */
-class DataWipe(private val db: PantryDatabase, private val photos: PhotoStore, private val compact: () -> Unit = {}) {
+class DataWipe(
+    private val db: PantryDatabase, private val photos: PhotoStore,
+    /** Receipt photos waiting to be read go too. */
+    private val receipts: ReceiptImages? = null,
+    private val compact: () -> Unit = {},
+) {
     /** Returns how many photo files couldn't be deleted (the next launch removes them). */
     fun clearAll(): Int {
         db.transaction {
@@ -37,7 +42,9 @@ class DataWipe(private val db: PantryDatabase, private val photos: PhotoStore, p
             CategoryRepo(db).seedIfEmpty()
         }
         photos.all().forEach { p -> runCatching { photos.delete(p.path) } }
-        val left = photos.all().size // counted afterwards: a delete that failed quietly counts too
+        receipts?.let { it.discardAll(); it.sweep() }
+        // Counted afterwards: a delete that failed quietly counts too.
+        val left = photos.all().size + (receipts?.leftOnDisk() ?: 0)
         // Anything still there (or a photo copy finishing after this) goes on the next launch.
         db.settingQueries.put(TIDY_ALL_PHOTOS_KEY, "1")
         runCatching { compact() } // the data is already gone; compacting only tidies the file

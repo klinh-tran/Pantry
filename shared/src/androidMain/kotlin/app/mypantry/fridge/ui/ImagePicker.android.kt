@@ -9,7 +9,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
-import app.mypantry.fridge.data.backup.photoStore
 import app.mypantry.fridge.data.cleanPickedPhoto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,7 +27,9 @@ actual fun rememberImagePicker(onPicked: (String) -> Unit, onError: (String) -> 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
-            val file = photoStore(context).newFile()
+            // Only receipts use the picker: the copy goes to the receipts folder (deleted once read).
+            // The picture in the user's gallery is only read, never changed or deleted.
+            val file = app.mypantry.fridge.data.backup.receiptStore(context).newFile()
             val path = try { withContext(Dispatchers.IO) {
                 try {
                     context.contentResolver.openInputStream(uri)?.use { input ->

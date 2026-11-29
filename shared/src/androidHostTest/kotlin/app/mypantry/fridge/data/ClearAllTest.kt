@@ -93,6 +93,28 @@ class ClearAllTest {
         assertEquals(SeedCategories.size, CategoryRepo(db2).all().size)
     }
 
+    @Test fun savedReceiptCorrectionsAreDeleted() {
+        val dairy = categories.all().first().id
+        val milk = products.insert("Zibble milk", dairy)
+        products.learnAlias("ZBL MLK 2PT", milk)
+        products.learnAlias("ZBL MLK SEMI", milk)
+        assertEquals(2, db.receiptAliasQueries.selectAll().executeAsList().size)
+        DataWipe(db, photos).clearAll()
+        assertTrue(db.receiptAliasQueries.selectAll().executeAsList().isEmpty())
+        assertEquals(null, products.productForAlias("ZBL MLK 2PT")) // a new receipt isn't matched to anything
+    }
+
+    @Test fun receiptPhotosStillWaitingAreDeletedAndCounted() {
+        val receiptFolder = Photos().apply { files.clear(); files["/receipts/r1.jpg"] = byteArrayOf(5); files["/receipts/left.jpg"] = byteArrayOf(6) }
+        val receipts = ReceiptImages(receiptFolder).apply { added("/receipts/r1.jpg") }
+        assertEquals(0, DataWipe(db, photos, receipts).clearAll())
+        assertTrue(receiptFolder.files.isEmpty())
+        assertTrue(receipts.waiting.value.isEmpty())
+        // One that can't be deleted is counted, so the message never says "All cleared".
+        receiptFolder.files["/receipts/stuck.jpg"] = byteArrayOf(7); receiptFolder.refuse = "/receipts/stuck.jpg"
+        assertEquals(1, DataWipe(db, photos.also { it.files.clear() }, receipts).clearAll())
+    }
+
     @Test fun onlyTheWordDeleteConfirms() {
         assertTrue(clearAllConfirmed("DELETE"))
         assertTrue(clearAllConfirmed("  DELETE "))

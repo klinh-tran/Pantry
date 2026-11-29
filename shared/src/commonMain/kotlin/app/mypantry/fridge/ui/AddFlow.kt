@@ -107,8 +107,10 @@ fun AddFlow(
     categories: List<Category>, saving: Boolean, motion: Boolean, saveResult: SaveResult,
     lookup: LookupUi, onScan: (String) -> Unit, onLookupUsed: (Long) -> Unit, onCancelLookup: () -> Unit,
     readText: (suspend (String) -> String?)?,
-    receipt: ReceiptUi, onReadReceipt: (List<String>) -> Unit, onReceiptUsed: (Long) -> Unit,
-    onCancelReceipt: () -> Unit, onDiscardPhotos: (List<String>) -> Unit, onReceiptPhotoAdded: (String) -> Unit,
+    receipt: ReceiptUi, onReadReceipt: () -> Unit, onReceiptUsed: (Long) -> Unit,
+    /** Receipt photos waiting to be read (kept by the view model, never in saved state). */
+    receiptPhotos: List<String>,
+    onCancelReceipt: () -> Unit, onRemoveReceiptPhoto: (String) -> Unit, onReceiptPhotoAdded: (String) -> Unit,
     onConfirm: (List<ItemForm>) -> Boolean, onClose: () -> Unit,
     /** Receipt photo suggestions: what's been found, the Settings switch, and asking/dismissing. */
     photos: PhotoSuggestUi = PhotoSuggestUi(), photoSuggestOn: Boolean = false,
@@ -149,22 +151,18 @@ fun AddFlow(
         }
     }
     LaunchedEffect(stage) { if (stage != AddStage.Review) undoShowing = false }
-    val leaveCamera ={ onCancelLookup(); stage = if (lines.isEmpty()) AddStage.Choose else AddStage.Review }
-    // Receipt photos waiting to be read, in order (newline-separated, so it survives rotation).
-    var receiptPhotosText by rememberSaveable { mutableStateOf("") }
-    val receiptPhotos = receiptPhotosText.split('\n').filter { it.isNotEmpty() }
+    val leaveCamera = { onCancelLookup(); stage = if (lines.isEmpty()) AddStage.Choose else AddStage.Review }
     var receiptMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    // Back or Cancel on the receipt screen: the view model stops any reading and deletes every receipt photo.
     val leaveReceipt = {
         onCancelReceipt()
-        onDiscardPhotos(receiptPhotos)
-        receiptPhotosText = ""; receiptMessage = null
+        receiptMessage = null
         stage = if (lines.isEmpty()) AddStage.Choose else AddStage.Review
     }
 
     // Receipt read: its lines join the review (all editable); nothing found keeps you on the receipt screen.
     LaunchedEffect(receipt) {
         val r = receipt as? ReceiptUi.Ready ?: return@LaunchedEffect
-        receiptPhotosText = "" // read and deleted by the view model
         if (r.forms.isNotEmpty()) {
             if (lines.isEmpty()) staggered = r.forms.size
             lines = lines + r.forms.map { it.withSuggestedUseBy(categories) } // receipts have no dates: "Usually best within"
@@ -277,9 +275,9 @@ fun AddFlow(
             )
             AddStage.Receipt -> ReceiptCapture(
                 photos = receiptPhotos, reading = receipt is ReceiptUi.Reading, message = receiptMessage, motion = motion,
-                onAddPhoto = { p -> onReceiptPhotoAdded(p); receiptMessage = null; receiptPhotosText = (receiptPhotos + p).joinToString("\n") },
-                onRemovePhoto = { p -> onDiscardPhotos(listOf(p)); receiptPhotosText = (receiptPhotos - p).joinToString("\n") },
-                onRead = { onReadReceipt(receiptPhotos) },
+                onAddPhoto = { p -> onReceiptPhotoAdded(p); receiptMessage = null },
+                onRemovePhoto = onRemoveReceiptPhoto,
+                onRead = onReadReceipt,
                 onCancel = leaveReceipt,
             )
             AddStage.Filing -> FilingAnimation(lines.filter { it.name.isNotBlank() }.map(pictureFor), onDone = { filingDone = true })

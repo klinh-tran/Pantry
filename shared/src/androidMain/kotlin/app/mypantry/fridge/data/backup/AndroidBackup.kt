@@ -143,7 +143,7 @@ private fun InputStream.readAtMostUnsafe(max: Long): ByteArray {
     return out.toByteArray()
 }
 
-/** Item photos in the app's private files/photos folder. */
+/** Photos in one app-private folder: item photos (files/photos) or receipt photos (files/receipts, [receiptStore]). */
 class FilePhotoStore(private val dir: File) : PhotoStore {
     override fun read(path: String): ByteArray? = memorySafe { mine(path)?.takeIf { it.canRead() }?.readBytes() }
 
@@ -203,6 +203,12 @@ class DownloadsSafetyCopy(private val context: Context) : SafetyCopyStore {
 }
 
 fun photoStore(context: Context) = FilePhotoStore(File(context.filesDir, "photos"))
+
+/**
+ * Receipt and checkout photos: their own folder, never mixed with item photos. Deleted once read
+ * (see ReceiptImages); never backed up. The same class only deletes inside its own folder.
+ */
+fun receiptStore(context: Context) = FilePhotoStore(File(context.filesDir, "receipts"))
 
 fun androidBackupPlatform(context: Context) = BackupPlatform(
     zip = JvmZipCodec,
