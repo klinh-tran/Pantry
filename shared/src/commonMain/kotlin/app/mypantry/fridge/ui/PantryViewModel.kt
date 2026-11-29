@@ -242,6 +242,9 @@ sealed interface ReceiptUi {
     data class Ready(val id: Long, val forms: List<ItemForm>, val message: String?) : ReceiptUi
 }
 
+/** What Review says when reading the receipt photos failed (they're deleted all the same). */
+const val RECEIPT_READ_FAILED = "Couldn't read those photos. They've been deleted. Try taking them again."
+
 /** Photos taken but never saved are removed after this long (a form may still be open meanwhile). */
 const val UNUSED_PHOTO_AGE_MS = 24L * 60 * 60 * 1000
 
@@ -755,6 +758,9 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     init {
+        // Receipt photos left by a killed app (or a closed screen) go at once, whatever their age.
+        val startedAt = Clock.System.now().toEpochMilliseconds()
+        io { runCatching { c.receiptImages.sweep(startedAt) } }
         // Bin lines older than 14 days go when the app opens (there is no background worker), photos too.
         io {
             runCatching {
@@ -838,17 +844,21 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     private var receiptJob: Job? = null
     private var receiptSeq = 0L
 
+    /** Receipt photos taken or picked and not yet read (reading order). Never in saved state. */
+    val receiptPhotos: StateFlow<List<String>> = c.receiptImages.waiting
+
     /**
-     * Reads the receipt photos on the device, top to bottom, merges them and suggests lines (your
-     * earlier corrections first). The photos are deleted once read. Nothing is saved.
+     * Reads the waiting receipt photos on the device, top to bottom, merges them and suggests lines
+     * (your earlier corrections first). The photos are deleted before the lines are handed over, so
+     * only the words stay, in memory. A reading error deletes them too and says so. Nothing is saved.
      */
-    fun readReceipt(paths: List<String>) {
-        if (paths.isEmpty() || _receipt.value is ReceiptUi.Reading) return
-        pendingReceiptPhotos -= paths.toSet() // deleted below once read (or if reading is cancelled)
-        _receipt.value = ReceiptUi.Reading(paths.size)
+    fun readReceipt() {
+        val count = c.receiptImages.waiting.value.size
+        if (count == 0 || _receipt.value is ReceiptUi.Reading) return
+        _receipt.value = ReceiptUi.Reading(count)
         receiptJob = viewModelScope.launch {
-            try {
-                val texts = paths.map { p -> readPhotoText(p) }
+            val result = try {
+                val texts = c.receiptImages.readAndDelete { p -> readPhotoText(p) } // files gone when this returns
                 val items = app.mypantry.fridge.domain.ReceiptText.merge(texts.map { t -> t?.let(app.mypantry.fridge.domain.ReceiptText::read).orEmpty() })
                 val forms = kotlinx.coroutines.withContext(writer) {
                     receiptForms(items, { key -> c.products.productForAlias(key)?.let(c.products::byId) }, c.categories.all())
@@ -858,36 +868,43 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                     forms.isEmpty() -> "Couldn't find any items, only totals or shop details. Try a closer photo of the item lines."
                     else -> null
                 }
-                if (_receipt.value is ReceiptUi.Reading) _receipt.value = ReceiptUi.Ready(++receiptSeq, forms, message)
-            } finally {
-                discardPhotos(paths)
+                forms to message
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList<ItemForm>() to RECEIPT_READ_FAILED // the photos are already deleted
             }
+            if (_receipt.value is ReceiptUi.Reading) _receipt.value = ReceiptUi.Ready(++receiptSeq, result.first, result.second)
         }
     }
 
     fun consumeReceipt(id: Long) { if ((_receipt.value as? ReceiptUi.Ready)?.id == id) _receipt.value = ReceiptUi.Idle }
 
+    /** A receipt photo was taken or picked (already in the receipts folder). */
+    fun receiptPhotoAdded(path: String) = c.receiptImages.added(path)
+
+    /** "Remove" under one receipt photo: deleted at once. */
+    fun removeReceiptPhoto(path: String) = io { c.receiptImages.remove(path) }
+
     /**
-     * Receipt photos taken or picked but not yet read. Leaving or cancelling the Add flow deletes
-     * them at once ([resetReceipt]); the 24-hour tidy-up is only for a killed app.
+     * Back, Cancel, or the Add flow opening or closing: any reading stops and every receipt photo
+     * still waiting is deleted. (A reading in progress deletes its own photos as it stops.)
      */
-    private val pendingReceiptPhotos = mutableSetOf<String>() // main thread only
-
-    fun receiptPhotoAdded(path: String) { pendingReceiptPhotos += path }
-
-    /** Cancels any reading and deletes every receipt photo still waiting. Called when the Add flow opens or closes. */
     fun resetReceipt() {
         receiptJob?.cancel(); receiptJob = null; _receipt.value = ReceiptUi.Idle
-        discardPhotos(pendingReceiptPhotos.toList())
+        io { c.receiptImages.discardAll() }
     }
 
-    /** Receipt photos the Add flow still lists (none once reading starts). */
-    fun pendingReceiptPhotos(): Set<String> = pendingReceiptPhotos.toSet()
+    /** The screen is gone for good: no receipt photo outlives it. */
+    override fun onCleared() {
+        receiptJob?.cancel()
+        runCatching { c.receiptImages.discardAll() }
+        super.onCleared()
+    }
 
-    /** Deletes photo files no item uses (receipt photos, cancelled captures). */
+    /** Deletes photo files no item uses (cancelled item captures). Never receipt photos: see [ReceiptImages]. */
     fun discardPhotos(paths: List<String>) {
         if (paths.isEmpty()) return
-        pendingReceiptPhotos -= paths.toSet()
         io { paths.forEach(::deletePhotoIfUnused) }
     }
 

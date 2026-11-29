@@ -16,6 +16,7 @@ class PantryApplication : Application() {
         AppContainer(
             AndroidDriverFactory(this), androidBackupPlatform(this), textReader = MlKitTextReader(this),
             photoShrinker = AndroidPhotoShrinker(File(filesDir, "photos")),
+            receiptStore = app.mypantry.fridge.data.backup.receiptStore(this),
         )
     }
 

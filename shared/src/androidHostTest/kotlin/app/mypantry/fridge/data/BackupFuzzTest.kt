@@ -102,7 +102,12 @@ class BackupFuzzTest {
     private val source = Phone("source").apply { fill() }
     private val good: ByteArray = source.backup.exportZip(now)
     private val goodEntries: Map<String, ByteArray> = JvmZipCodec.read(good)
-    private val goodJson: JsonObject = Json.parseToJsonElement(goodEntries.getValue(DATA_ENTRY).decodeToString()).jsonObject
+    // Exports no longer carry saved receipt corrections; older backups do, so the corpus starts from
+    // that shape (one row, as an older version wrote it) and hostile aliases are still tried.
+    private val goodJson: JsonObject = Json.parseToJsonElement(goodEntries.getValue(DATA_ENTRY).decodeToString()).jsonObject.let { j ->
+        val milkId = source.db.productQueries.selectAllProducts().executeAsList().first().id
+        JsonObject(j + ("aliases" to Json.parseToJsonElement("""[{"rawText":"ts mlk","productId":$milkId}]""")))
+    }
     private val photoName = goodEntries.keys.first { it.startsWith("photos/") }
 
     private fun withData(data: String, extra: List<Pair<String, ByteArray>> = emptyList()) =

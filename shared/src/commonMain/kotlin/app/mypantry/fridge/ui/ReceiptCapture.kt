@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -108,7 +109,7 @@ fun ReceiptCapture(
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 photos.forEachIndexed { i, p ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        ItemImage(null, p, "🧾", size = 88.dp)
+                        ReceiptThumb(p)
                         TextButton(onClick = { onRemovePhoto(p) }, modifier = Modifier.semantics { contentDescription = "Remove photo ${i + 1}" }) {
                             Text("Remove")
                         }
@@ -130,6 +131,31 @@ fun ReceiptCapture(
                 Text(if (photos.size == 1) "Read this photo" else "Read ${photos.size} photos", fontWeight = FontWeight.ExtraBold)
             }
         }
+    }
+}
+
+/**
+ * A receipt photo's thumbnail. Coil's memory and disk caches are off for it, so no copy of the
+ * picture stays anywhere once the file is deleted; a failed load shows 🧾.
+ */
+@Composable
+private fun ReceiptThumb(path: String) {
+    val context = coil3.compose.LocalPlatformContext.current
+    val request = androidx.compose.runtime.remember(path) {
+        coil3.request.ImageRequest.Builder(context).data(path)
+            .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
+            .diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+            .build()
+    }
+    Box(
+        Modifier.size(88.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("🧾", style = MaterialTheme.typography.headlineSmall)
+        coil3.compose.AsyncImage(
+            model = request, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.size(88.dp).clip(RoundedCornerShape(16.dp)),
+        )
     }
 }
 

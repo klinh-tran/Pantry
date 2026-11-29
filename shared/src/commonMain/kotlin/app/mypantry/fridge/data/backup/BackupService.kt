@@ -91,7 +91,10 @@ class BackupService(
             products = db.productQueries.selectAllProducts().executeAsList()
                 .map { ProductRow(it.id, it.name, it.brand, it.variant, it.barcode, it.categoryId, it.officialImageUrl) },
             stock = stockRows,
-            aliases = db.receiptAliasQueries.selectAll().executeAsList().map { AliasRow(it.rawText, it.productId) },
+            // Saved receipt corrections are words read from receipts: they stay on this phone and are
+            // never exported (exports and the safety copy alike). The field stays, empty, so every
+            // version reads the file; older backups that have some still import them.
+            aliases = emptyList(),
             // Per-phone bookkeeping (has this phone's photo shrink run?) isn't carried to another phone.
             settings = db.settingQueries.selectAll().executeAsList().filter { it.key !in DEVICE_ONLY_SETTINGS }.map { SettingRow(it.key, it.value_) },
         )
