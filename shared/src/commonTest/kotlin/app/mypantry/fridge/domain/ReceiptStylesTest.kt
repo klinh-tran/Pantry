@@ -55,7 +55,7 @@ class ReceiptStylesTest {
             TS WHOLE MILK 4PT        £1.55
             CASHEW NUTS 200G         £2.10
             Clubcard Price           -£0.60
-            CARDAMOM PODS            £1.20
+            CARDAMOM PODS            £2.40
             2 x £1.20
             MULTIBUY SAVING          -£0.50
             SUBTOTAL                 £5.65
@@ -209,7 +209,7 @@ class ReceiptStylesTest {
         val text = """
             HAPPY BASKET GROCERS
             CASHEW NUTS              £2.10
-            CARDAMOM PODS            £1.20
+            CARDAMOM PODS            £2.40
             CASH & CARRY BASMATI RICE £9.00
             CHANGEABLE NOODLE CUPS   £1.50
             TOTALLY TROPICAL JUICE   £1.40

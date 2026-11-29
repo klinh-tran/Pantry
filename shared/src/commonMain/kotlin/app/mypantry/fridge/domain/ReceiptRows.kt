@@ -72,12 +72,27 @@ object ReceiptRows {
         }
     }
 
+    /**
+     * The rows, and on a self-checkout screen its "Total price" and item count. [screen]: the page
+     * was read as a checkout screen (only its item list is in [rows]).
+     */
+    data class Result(val rows: List<String>, val total: Double? = null, val count: Int? = null, val screen: Boolean = false)
+
     /** The rows, top to bottom, each its pieces left to right joined with spaces. Empty when there's nothing usable. */
-    fun rows(pieces: List<TextPiece>): List<String> {
+    fun rows(pieces: List<TextPiece>): List<String> = layout(pieces).rows
+
+    /**
+     * [rows], and on a self-checkout screen: only its item list (from the first item row to the last
+     * priced row and its "1x £" sub-line; nothing right of the price column, so the side panel's
+     * buttons stay out), its total (the amount just above "Total price") and its item count
+     * ("Item registration 11)"). In the price column, and in a "1x £…" sub-line's amount, the usual
+     * slips are mended: E or f for £, O for 0, a space for the decimal point.
+     */
+    fun layout(pieces: List<TextPiece>): Result {
         val usable = pieces.asSequence()
             .filter { p -> p.text.isNotBlank() && p.corners.size == 4 && p.corners.all { it.x.isFinite() && it.y.isFinite() } }
             .take(MAX_PIECES).toList()
-        if (usable.isEmpty()) return emptyList()
+        if (usable.isEmpty()) return Result(emptyList())
 
         // Straighten: the median angle of the wide pieces (names), or of all of them.
         val angles = usable.map(::angleOf)
@@ -109,26 +124,125 @@ object ReceiptRows {
             val best = bestRow(rows, b) ?: continue
             if (best !== now) { now.members -= b; best.members += b; rowOf[b] = best }
         }
-        val ordered = rows.sortedBy { it.anchor.cy }.map { r -> r.members.sortedBy { it.left } }
+        var ordered = rows.sortedBy { it.anchor.cy }.map { r -> r.members.sortedBy { it.left } }
 
-        // Item-count badges and quantity columns.
-        val joined = ordered.map { r -> r.joinToString(" ") { it.text } }
-        val checkout = joined.any { subLine.containsMatchIn(it) }
-        val firstItem = joined.indexOfFirst { t -> price.containsMatchIn(t) && t.any(Char::isLetter) }
-        return ordered.mapIndexedNotNull { i, members ->
-            val out = members.mapIndexedNotNull { k, b ->
-                if (!lone.matches(b.text)) return@mapIndexedNotNull b.text
-                when {
-                    checkout || firstItem < 0 || i < firstItem -> null // a badge
-                    b.text.toInt() !in 1..99 -> b.text
-                    // A quantity column: "3" → "3 x", unless an "x" or "@" already follows.
-                    members.getOrNull(k + 1)?.text?.firstOrNull()?.let { it in "xX×@*" } == true -> b.text
-                    else -> "${b.text} x"
+        // A self-checkout screen: only its item list.
+        val textOf = HashMap<Box, String>()
+        boxes.forEach { b -> mendSubLine(b.text)?.let { textOf[b] = it } }
+        fun text(b: Box) = textOf[b] ?: b.text
+        val screen = isScreen(boxes.map(::text))
+        var total: Double? = null
+        var count: Int? = null
+        if (screen) {
+            count = ReceiptText.countIn(boxes.map { it.text })
+            val column = priceColumn(boxes.filter { mendPrice(it.text) != null })
+            if (column.isNotEmpty()) {
+                column.forEach { b -> textOf[b] = mendPrice(b.text)!! }
+                val h = median(column.map { it.h })
+                val right = column.maxOf { it.right } + h / 2
+                val colLeft = column.minOf { it.left }
+                // The total: the amount in "Total £2.64", else just above "Total price", else to its right.
+                val label = boxes.firstOrNull { totalLabel.containsMatchIn(it.text) }
+                var totalBox: Box? = null
+                if (label != null) {
+                    val inline = label.text.split(' ').mapNotNull(::mendPrice).lastOrNull()
+                    if (inline != null) {
+                        total = amountOf(inline)
+                    } else {
+                        val prices = boxes.filter { it !== label && mendPrice(it.text) != null }
+                        totalBox = prices
+                            .filter { it.bottom <= label.top + label.h / 2 && label.top - it.bottom < 3 * label.h && it.right > label.left && it.left < label.right }
+                            .maxByOrNull { it.bottom }
+                            ?: prices.filter { rowOf[it] === rowOf[label] && it.left > label.left }.minByOrNull { it.left }
+                        total = totalBox?.let { amountOf(mendPrice(it.text)!!) }
+                    }
+                }
+                val gone = boxes.filter { it.left > right }.toSet() + setOfNotNull(label, totalBox)
+                ordered = ordered.map { r -> r.filter { it !in gone } }.filter { it.isNotEmpty() }
+                val prices = column.toSet() - setOfNotNull(totalBox)
+                fun item(r: List<Box>) = r.any { it in prices } && r.any { it.left < colLeft && it.text.count(Char::isLetter) >= 3 }
+                val first = ordered.indexOfFirst(::item)
+                if (first >= 0) {
+                    var end = ordered.indexOfLast(::item)
+                    while (end + 1 < ordered.size && ordered[end + 1].any { subLine.containsMatchIn(text(it)) }) end++
+                    ordered = ordered.subList(first, end + 1)
                 }
             }
-            out.joinToString(" ").trim().ifEmpty { null }
         }
+
+        // Item-count badges and quantity columns.
+        val joined = ordered.map { r -> r.joinToString(" ") { text(it) } }
+        val checkout = screen || joined.any { subLine.containsMatchIn(it) }
+        val firstItem = joined.indexOfFirst { t -> price.containsMatchIn(t) && t.any(Char::isLetter) }
+        val out = ordered.mapIndexedNotNull { i, members ->
+            val parts = members.mapIndexedNotNull { k, b ->
+                val t = text(b)
+                if (!lone.matches(t)) return@mapIndexedNotNull t
+                when {
+                    checkout || firstItem < 0 || i < firstItem -> null // a badge
+                    t.toInt() !in 1..99 -> t
+                    // A quantity column: "3" → "3 x", unless an "x" or "@" already follows.
+                    members.getOrNull(k + 1)?.let(::text)?.firstOrNull()?.let { it in "xX×@*" } == true -> t
+                    else -> "$t x"
+                }
+            }
+            parts.joinToString(" ").trim().ifEmpty { null }
+        }
+        return Result(out, total, count, screen)
     }
+
+    /** Words only a self-checkout screen shows, a lone "PAY" button, or two "1x £…" sub-lines. */
+    private fun isScreen(texts: List<String>): Boolean {
+        val all = " " + texts.joinToString(" ") { ReceiptShops.words(it) } + " "
+        if (screenWords.any { " $it " in all }) return true
+        if (texts.any { it.trim() == "PAY" || it.trim() == "Pay" }) return true
+        return texts.count { subLine.containsMatchIn(it) } >= 2
+    }
+
+    private val screenWords = listOf("item registration", "total price", "scan an item", "your basket", "finish & pay", "finish and pay")
+    private val totalLabel = Regex("""(?i)^\s*total\b""")
+
+    /**
+     * The price column: amounts whose right edges line up (within 2.5 line heights, for a tilted
+     * photo); the biggest such group of two or more, else none.
+     */
+    private fun priceColumn(prices: List<Box>): List<Box> {
+        if (prices.size < 2) return emptyList()
+        val tol = 2.5f * median(prices.map { it.h })
+        val sorted = prices.sortedBy { it.right }
+        var best = emptyList<Box>()
+        var group = mutableListOf(sorted.first())
+        for (b in sorted.drop(1)) {
+            if (b.right - group.last().right <= tol) {
+                group += b
+            } else {
+                if (group.size > best.size) best = group
+                group = mutableListOf(b)
+            }
+        }
+        if (group.size > best.size) best = group
+        return if (best.size >= 2) best else emptyList()
+    }
+
+    private val priceSlip = Regex("""^([£EeFf])?\s?([0-9Oo]{1,3})(?:[.,]\s?|\s)([0-9Oo]{2})$""")
+
+    /** A price as a checkout screen's price column shows it, slips mended ("E1.27", "fO 56" → "£1.27", "£0.56"); null if it isn't one. */
+    internal fun mendPrice(t: String): String? {
+        val m = priceSlip.matchEntire(t.trim()) ?: return null
+        fun zero(d: String) = d.replace('O', '0').replace('o', '0')
+        return "£" + zero(m.groupValues[2]) + "." + zero(m.groupValues[3])
+    }
+
+    private val subLineSlip = Regex("""^(\d{1,2}\s?[xX×]\s?)(.+)$""")
+
+    /** A "1x £0.56" sub-line with its amount mended ("1x fO 56" → "1x £0.56"); null if it isn't one. */
+    private fun mendSubLine(t: String): String? {
+        val m = subLineSlip.matchEntire(t.trim()) ?: return null
+        val p = mendPrice(m.groupValues[2]) ?: return null
+        return m.groupValues[1] + p
+    }
+
+    private fun amountOf(p: String) = p.drop(1).toDoubleOrNull()
 
     private const val MAX_TILT = 0.6f // ~35°
     private const val MAX_LOCAL = 0.2f // ~11° more than the page

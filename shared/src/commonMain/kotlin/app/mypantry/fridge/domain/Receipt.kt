@@ -5,7 +5,9 @@ package app.mypantry.fridge.domain
  * price or quantity (shown as "Read as" and used for ReceiptAlias). [ocrFixed]: the quantity had
  * to be guessed from OCR look-alikes ("Z x" → 2). [check]: the quantity or weight didn't add up, so
  * the line says "Check this". [noName]: a priced line with no readable English name (left empty
- * for the user to type; [raw] keeps what was printed).
+ * for the user to type; [raw] keeps what was printed). [amount]: what the line costs as printed
+ * (all of its quantity), null when it shows no price. [edge]: the first or last row of a photo that
+ * reads as garbled (cut by the photo or the screen's scroll edge).
  */
 data class ReceiptItem(
     val raw: String,
@@ -13,6 +15,20 @@ data class ReceiptItem(
     val ocrFixed: Boolean = false,
     val check: Boolean = false,
     val noName: Boolean = false,
+    val amount: Double? = null,
+    val edge: Boolean = false,
+)
+
+/**
+ * One photo read: its item lines, and what it says they should add up to. [total]: TOTAL on a
+ * receipt, "Total price" on a checkout screen. [count]: the screen's item count ("Item registration
+ * 11)"). [discounts]: negative amounts among the items (multibuy, loyalty prices), as a positive sum.
+ */
+data class ReceiptPage(
+    val items: List<ReceiptItem>,
+    val total: Double? = null,
+    val count: Int? = null,
+    val discounts: Double = 0.0,
 )
 
 /** Suggested fields for a receipt line, from the abbreviation list, PhotoText and the category keywords. */
@@ -41,16 +57,23 @@ object ReceiptText {
      * Every item line in one photo, read row by row from where the words are ([ReceiptRows]).
      * The plain text is the fallback: when there's no position data, or the rows give no items.
      */
-    fun read(layout: TextLayout): List<ReceiptItem> {
-        if (layout.pieces.isNotEmpty()) {
-            val byRow = read(ReceiptRows.rows(layout.pieces).joinToString("\n"))
-            if (byRow.isNotEmpty()) return byRow
-        }
-        return read(layout.text)
-    }
+    fun read(layout: TextLayout): List<ReceiptItem> = readPage(layout).items
 
     /** Every item line in one photo's text, in order, duplicates not yet merged. */
-    fun read(text: String): List<ReceiptItem> {
+    fun read(text: String): List<ReceiptItem> = readPage(text).items
+
+    /** [read] with the photo's total, item count and discounts. */
+    fun readPage(layout: TextLayout): ReceiptPage {
+        if (layout.pieces.isNotEmpty()) {
+            val rows = ReceiptRows.layout(layout.pieces)
+            val byRow = readPage(rows.rows.joinToString("\n"))
+            if (byRow.items.isNotEmpty()) return byRow.copy(total = rows.total ?: byRow.total, count = rows.count ?: byRow.count)
+        }
+        return readPage(layout.text)
+    }
+
+    /** [read] with the text's total, item count and discounts. */
+    fun readPage(text: String): ReceiptPage {
         val lines = text.lines().map(::normalise).filter { it.isNotEmpty() }
         val shop = ReceiptShops.detect(lines.takeWhile { !hasPrice(it) }.take(12))
         val rules = Rules(shop)
@@ -58,6 +81,7 @@ object ReceiptText {
         // The item section: first priced line → first stop line after it.
         val firstPriced = lines.indexOfFirst { hasPrice(it) && !rules.stop(it) && !rules.skip(it) }
         val firstStop = lines.indexOfFirst { rules.stop(it) }
+        var sectionEnd = -1
         val section: List<String> = when {
             firstPriced < 0 -> lines.subList(0, if (firstStop < 0) lines.size else firstStop) // no prices at all
             // Names first, prices after the total (ML Kit read the price column as a separate block).
@@ -65,6 +89,7 @@ object ReceiptText {
                 lines.subList(0, firstStop)
             else -> {
                 val end = lines.withIndex().firstOrNull { (i, l) -> i > firstPriced && rules.stop(l) }?.index ?: lines.size
+                sectionEnd = end
                 // Unpriced lines above the first priced line are header text, except the first item's
                 // name: when that priced line is only its weight or quantity ("0.456 kg @ £2.00/kg"), or
                 // the second half of a split name ("OAT MILK BARISTA" / "1L £1.40").
@@ -78,8 +103,11 @@ object ReceiptText {
         }
 
         val cands = mutableListOf<Cand>()
+        var discounts = 0.0
         for (line in section) {
-            if (rules.stop(line) || rules.hardSkip(line)) continue
+            if (rules.stop(line)) continue
+            negativeAmount(line)?.let { discounts += it } // multibuy, loyalty price: what the total takes off
+            if (rules.hardSkip(line)) continue
             // A priced line that only trips a generic filter ("VITAMIN B12 2PK" looks like a postcode,
             // "BREAD BASKET ROLLS" has "basket") stays, marked "Check this"; unpriced ones go.
             val soft = rules.softSkip(line)
@@ -118,31 +146,146 @@ object ReceiptText {
             out += c
             k++
         }
-        return out.map { it.finish() }
+        val items = out.map { it.finish() }.toMutableList()
+        // The first and last rows may be cut by the photo or the screen's scroll edge.
+        for (i in listOf(0, items.lastIndex).distinct()) {
+            val it = items.getOrNull(i) ?: continue
+            if (garbled(it.raw)) items[i] = it.copy(edge = true, check = true)
+        }
+        val total = if (sectionEnd in lines.indices) totalIn(lines.subList(sectionEnd, minOf(lines.size, sectionEnd + 8))) else null
+        return ReceiptPage(items, total, countIn(lines), round2(discounts))
     }
 
     /**
-     * Several photos of one long receipt, top to bottom. Lines repeated where photos overlap are
-     * dropped once, then identical lines are added together ("INDOMIE ×3 lines" → 3; a checkout
-     * screen's one row per unit → one line with the count).
+     * All the photos of one receipt or screen, top to bottom, as one list: where photos overlap the
+     * repeated rows are dropped once, then identical lines are added together ("4 rows of Fresh Cut
+     * Chervil" → ×4). An overlap is two or more rows in a row the same, or a garbled edge row that
+     * matches the previous photo's last row (same price, nearly the same name or the same code end).
+     * A single clean row that repeats is counted again: it may really be another one, and the total
+     * check says if it isn't. The last total and count found are kept; discounts add up.
      */
-    fun merge(pages: List<List<ReceiptItem>>): List<ReceiptItem> {
+    fun mergePages(pages: List<ReceiptPage>): ReceiptPage {
         val all = mutableListOf<ReceiptItem>()
         for (page in pages) {
+            var rows = page.items
             var overlap = 0
-            for (n in minOf(all.size, page.size) downTo 1) {
+            for (n in minOf(all.size, rows.size) downTo 2) {
                 val tail = all.subList(all.size - n, all.size)
-                if ((0 until n).all { key(tail[it].raw) == key(page[it].raw) && tail[it].qty == page[it].qty }) { overlap = n; break }
+                if ((0 until n).all { key(tail[it].raw) == key(rows[it].raw) && tail[it].qty == rows[it].qty }) { overlap = n; break }
             }
-            all += page.drop(overlap)
+            if (overlap == 0 && all.isNotEmpty() && rows.firstOrNull()?.edge == true && sameRow(rows.first(), all.last())) overlap = 1
+            rows = rows.drop(overlap)
+            // A garbled edge row that matches another row reads as that row ("Fresh Cut ChervU" → "Fresh Cut Chervil"), still "Check this".
+            val page2 = rows
+            rows = rows.map { r ->
+                if (!r.edge) return@map r
+                val twin = (all + page2).firstOrNull { o -> o !== r && !o.edge && sameRow(r, o) } ?: return@map r
+                r.copy(raw = twin.raw, noName = twin.noName)
+            }
+            all += rows
         }
         val byKey = LinkedHashMap<String, ReceiptItem>()
         for (item in all) {
             val k = key(item.raw)
-            byKey[k] = byKey[k]?.let { it.copy(qty = it.qty + item.qty, ocrFixed = it.ocrFixed || item.ocrFixed, check = it.check || item.check) } ?: item
+            byKey[k] = byKey[k]?.let {
+                it.copy(
+                    qty = it.qty + item.qty, ocrFixed = it.ocrFixed || item.ocrFixed, check = it.check || item.check,
+                    amount = if (it.amount != null && item.amount != null) round2(it.amount + item.amount) else null,
+                )
+            } ?: item
         }
-        return byKey.values.toList()
+        return ReceiptPage(
+            byKey.values.toList(),
+            total = pages.lastOrNull { it.total != null }?.total,
+            count = pages.lastOrNull { it.count != null }?.count,
+            discounts = round2(pages.sumOf { it.discounts }),
+        )
     }
+
+    /** A garbled row and a clean one are the same item: same price and a close name or the same code end. */
+    private fun sameRow(a: ReceiptItem, b: ReceiptItem): Boolean {
+        val pa = a.amount?.div(a.qty)
+        val pb = b.amount?.div(b.qty)
+        if (pa == null || pb == null || kotlin.math.abs(pa - pb) > 0.005) return false
+        val ca = codeEnd(a.raw)
+        val cb = codeEnd(b.raw)
+        if (ca != null && ca == cb) return true
+        val na = key(stripCode(a.raw))
+        val nb = key(stripCode(b.raw))
+        return na.length >= 4 && editDistance(na, nb) <= 2
+    }
+
+    /** The last 4 digits of an item code at the end of a line ("OUS3046" and "0073046" → "3046"). */
+    private fun codeEnd(raw: String): String? {
+        val last = raw.trim().split(' ').lastOrNull() ?: return null
+        val digits = last.map { c -> when (c) { 'O', 'o' -> '0'; 'I', 'l' -> '1'; else -> c } }.filter(Char::isDigit)
+        return if (last.length >= 5 && digits.size >= 4) digits.takeLast(4).joinToString("") else null
+    }
+
+    private fun stripCode(raw: String) =
+        raw.trim().split(' ').let { ws -> if (ws.size > 1 && codeEnd(raw) != null) ws.dropLast(1) else ws }.joinToString(" ")
+
+    private fun editDistance(a: String, b: String): Int {
+        if (kotlin.math.abs(a.length - b.length) > 2) return 3
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            for (j in 1..b.length) cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+            prev = cur
+        }
+        return prev[b.length]
+    }
+
+    /**
+     * Reads as garbled: an item code with letters inside it ("OUS3046"), or a short word in odd mixed
+     * case ("ChU"; not "McCain").
+     */
+    private fun garbled(raw: String): Boolean = raw.split(' ').any { w ->
+        val code = w.length >= 5 && w.count(Char::isDigit) >= 3 && w.count(Char::isLetter) >= 2 && !sizeRe.matches(w.lowercase())
+        val oddCase = w.length in 2..4 && w.all(Char::isLetter) && Regex("[a-z][A-Z]").containsMatchIn(w) && !w.startsWith("Mc")
+        code || oddCase
+    }
+
+    private val totalStarts = listOf(
+        "total", "total to pay", "balance", "balance due", "balance to pay", "amount due", "to pay", "subtotal", "sub total",
+    ).map { it.split(' ') }
+
+    /** The amount on the receipt's total line (TOTAL before SUBTOTAL; not "TOTAL SAVINGS"). */
+    private fun totalIn(lines: List<String>): Double? {
+        val found = lines.mapNotNull { line ->
+            val ws = ReceiptShops.words(latinOnly(line).first).split(' ').filter { it.isNotEmpty() }
+            val start = totalStarts.filter { sw -> ws.size >= sw.size && ws.subList(0, sw.size) == sw }.maxByOrNull { it.size }
+                ?: return@mapNotNull null
+            if (ws.drop(start.size).any { it in setOf("saving", "savings", "discount", "discounts", "points", "items", "item") }) return@mapNotNull null
+            val amount = line.split(' ').lastOrNull { isPrice(it) && !it.startsWith("-") && !it.endsWith("-") }?.let(::number)
+                ?: return@mapNotNull null
+            (start.first() == "subtotal" || start.first() == "sub") to amount
+        }
+        return (found.firstOrNull { !it.first } ?: found.firstOrNull())?.second
+    }
+
+    /** A negative amount on a line ("-£0.50", "0.50-"), as a positive number. */
+    private fun negativeAmount(line: String): Double? {
+        val ts = latinOnly(line).first.split(' ').filter { it.isNotEmpty() }
+        val i = ts.indices.lastOrNull { isPrice(ts[it]) && (ts[it].startsWith("-") || ts[it].endsWith("-") || (it > 0 && ts[it - 1] == "-")) }
+            ?: return null
+        return number(ts[i])?.takeIf { it > 0 }
+    }
+
+    private val countRe = listOf(
+        Regex("""(?i)item\s+registration\s*\(?(\d{1,3})\)?"""),
+        Regex("""(?i)^items?:?\s*(\d{1,3})$"""),
+        Regex("""(?i)^(\d{1,3})\s+items?$"""),
+    )
+
+    /** The screen's item count ("Item registration 11)", "Items 4"), or null. */
+    internal fun countIn(lines: List<String>): Int? = lines.firstNotNullOfOrNull { l ->
+        countRe.firstNotNullOfOrNull { it.find(l.trim())?.groupValues?.get(1)?.toIntOrNull() }
+    }
+
+    /** [mergePages] for item lines only. */
+    fun merge(pages: List<List<ReceiptItem>>): List<ReceiptItem> = mergePages(pages.map { ReceiptPage(it) }).items
 
     /** ReceiptAlias key: case, spacing and OCR look-alikes (l/1/I, 0/O…) don't matter. */
     fun key(raw: String): String = fold(raw.lowercase().replace(Regex("\\s+"), " ").trim()).take(FieldLimits.TEXT)
@@ -199,7 +342,10 @@ object ReceiptText {
                     }
                 }
             }
-            return ReceiptItem(if (noName) printed else name, q ?: 1.0, qtyFixed, check || noName || flag, noName)
+            val n = q ?: 1.0
+            // What the line costs: its printed amount, or the price of one times the quantity ("2 x £0.99").
+            val amount = total ?: unit?.let { round2(it * n) }
+            return ReceiptItem(if (noName) printed else name, n, qtyFixed, check || noName || flag, noName, amount)
         }
     }
 
@@ -246,18 +392,22 @@ object ReceiptText {
                     }
                 }
             }
+            // One price after "x" or "@" ("2 x £0.99", "1x £0.56"): the price of one, not the line's amount.
+            if (priceAt.size == 1 && priceAt[0] > 0 && (tokens[priceAt[0] - 1] in qtyMarks || glued.matches(tokens[priceAt[0] - 1]))) {
+                unit = total; total = null
+            }
             priceAt.forEach { p -> tokens.getOrNull(p + 1)?.let { t -> if (taxFlag.matches(t)) drop += p + 1 } }
         }
         val priced = priceAt.isNotEmpty() || weigh != null
         var rest = tokens.filterIndexed { i, t -> i !in drop && t != "£" && t != "-" && t != "*" }.joinToString(" ").trim()
 
         // Only a quantity ("2 @", "x3", "Qty 2", "1 x"): a sub-line for the line above.
-        if (!foreign && unit != null && rest.none(Char::isLetter)) {
+        if (!foreign && unit != null && total != null && rest.none(Char::isLetter)) {
             return Cand("", explicit?.toDouble(), priced, false, unit, total, weigh, subLine = true) // "2 @ £1.00 £2.00"
         }
         if (!foreign) qtyOnly.matchEntire(rest)?.let { m ->
             val (n, fixed) = qtyOf(m.groupValues.drop(1).first { it.isNotEmpty() }) ?: return@let
-            return Cand("", n, priced, fixed, unit, total.takeIf { unit != null }, weigh, subLine = true)
+            return Cand("", n, priced, fixed, unit, total, weigh, subLine = true)
         }
         if (!foreign && weigh != null && !looksLikeItem(cleanName(rest, foreign))) {
             return Cand("", null, true, false, null, total, weigh, subLine = true)
@@ -293,6 +443,7 @@ object ReceiptText {
             .filter { w -> w == "&" || w.count { it in oddSymbols } < w.count { it.isLetterOrDigit() } }
             .map { w -> w.filter { it !in oddSymbols } }.filter { it.isNotEmpty() }
         var t = words.joinToString(" ")
+            .replace(Regex("""(?<=\s)(\d{5,8})[A-Za-z]$"""), "$1") // a stray letter after the item code ("0071352l")
         repeat(3) {
             t = t.replace(Regex("""\s+[x×@*]$"""), "") // "Snack Peppers 007135 x"
                 .replace(Regex("""\s+\d{3,}$"""), "") // trailing item code
@@ -336,6 +487,8 @@ object ReceiptText {
     private fun hasPrice(line: String) = latinOnly(line).first.split(' ').any(::isPrice) || weighRe.containsMatchIn(line)
 
     private val qtyMarks = setOf("x", "X", "×", "@", "*")
+    /** "1x", "2x": a count glued to its "x". */
+    private val glued = Regex("""^\d{1,2}[xX×]$""")
     private val taxFlag = Regex("""^(?:[A-Z]|\*|[A-Z]\*|\([A-Z]\))$""")
     private val weighRe = Regex(
         """(\d{1,3}[.,]\d{1,3})\s?kgs?\s?(?:@|x|×|at)\s?£?(\d{1,4}[.,]\d{2})\s?(?:/\s?kg|per\s?kg|(?:gbp|eur)\s?/\s?kg)?""",

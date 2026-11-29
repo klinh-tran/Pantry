@@ -864,6 +864,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     val wipes: StateFlow<Int> = _wipes.asStateFlow()
 
     fun clearAllData(clearImageCache: () -> Unit = {}) {
+        receiptChecks.forget()
         pendingUndo?.timer?.cancel()
         pendingUndo = null
         _undo.value = null
@@ -980,6 +981,13 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
 
     private val _receipt = MutableStateFlow<ReceiptUi>(ReceiptUi.Idle)
     val receipt: StateFlow<ReceiptUi> = _receipt.asStateFlow()
+
+    /** The read receipt's total, count and line prices for Review's banner: memory only, gone when Review is left. */
+    private val receiptChecks = ReceiptCheckKeeper()
+    val receiptCheck: StateFlow<ReceiptCheck?> = receiptChecks.check
+
+    /** Review was left (Back, Confirm, closed): the receipt's prices and total go. */
+    fun leaveReview() = receiptChecks.forget()
     private var receiptJob: Job? = null
     private var receiptSeq = 0L
 
@@ -996,11 +1004,15 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         if (count == 0 || _receipt.value is ReceiptUi.Reading) return
         _receipt.value = ReceiptUi.Reading(count)
         c.receiptExtras?.forget() // a new reading: nothing from the last one is kept
+        receiptChecks.forget()
         receiptJob = viewModelScope.launch {
             val result = try {
                 // Words with their positions, read row by row; files gone when this returns.
                 val texts = c.receiptImages.readAndDelete { p -> withContext(Dispatchers.Default) { c.textReader.readLayout(p) } }
-                val items = app.mypantry.fridge.domain.ReceiptText.merge(texts.map { t -> t?.let { app.mypantry.fridge.domain.ReceiptText.read(it) }.orEmpty() })
+                val page = app.mypantry.fridge.domain.ReceiptText.mergePages(
+                    texts.map { t -> t?.let { app.mypantry.fridge.domain.ReceiptText.readPage(it) } ?: app.mypantry.fridge.domain.ReceiptPage(emptyList()) },
+                )
+                val items = page.items
                 val forms = kotlinx.coroutines.withContext(writer) {
                     receiptForms(items, { key -> c.products.productForAlias(key)?.let(c.products::byId) }, c.categories.all())
                 }
@@ -1009,6 +1021,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                     forms.isEmpty() -> "Couldn't find any items, only totals or shop details. Try a closer photo of the item lines."
                     else -> null
                 }
+                receiptChecks.set(if (forms.isEmpty()) null else receiptCheckOf(page))
                 forms to message
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1034,6 +1047,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     fun resetReceipt() {
         receiptJob?.cancel(); receiptJob = null; _receipt.value = ReceiptUi.Idle
         c.receiptExtras?.forget()
+        receiptChecks.forget()
         io { c.receiptImages.discardAll() }
     }
 
@@ -1041,6 +1055,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     override fun onCleared() {
         receiptJob?.cancel()
         c.receiptExtras?.forget()
+        receiptChecks.forget()
         runCatching { c.receiptImages.discardAll() }
         super.onCleared()
     }
