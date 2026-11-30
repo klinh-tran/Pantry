@@ -79,6 +79,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import app.mypantry.fridge.db.Category
 import app.mypantry.fridge.domain.text
 import app.mypantry.fridge.domain.formatQty
+import app.mypantry.fridge.domain.shortLabel
 import app.mypantry.fridge.domain.FieldLimits
 import app.mypantry.fridge.domain.AddNext
 import app.mypantry.fridge.domain.AddStage
@@ -408,7 +409,7 @@ private fun ReviewLines(
 ) {
     val count = lines.count { it.name.isNotBlank() }
     val checkCount = lines.count { it.showsCheckThis() }
-    val valid = count > 0 && lines.all { it.name.isBlank() || (it.canSave && it.qty > 0) }
+    val valid = count > 0 && lines.all { it.name.isBlank() || (it.canSave && it.qty > 0 && it.qty <= app.mypantry.fridge.domain.MAX_QTY) }
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp)) {
             TextButton(onClick = onBack, enabled = !saving, modifier = Modifier.offset(x = (-12).dp)) { Text("‹ Back") }
@@ -633,6 +634,7 @@ private fun ReviewLine(
             photo?.let { (key, p) ->
                 PackPhotoCard(f.name.ifBlank { "this line" }, p, motion, onUse = { onChange(f.withPackPhoto(p)) }, onDismiss = { onDismissPhoto(key) })
             }
+            var qtyMessage by remember { mutableStateOf<FieldMessage?>(null) }
             // Wraps: when the chip leaves no room (long or "Suggested" category, large font), the −/+/× group
             // moves under it as one piece, at the right, so every button stays on screen.
             FlowRow(
@@ -665,20 +667,22 @@ private fun ReviewLine(
                     }
                 }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    Stepper(
-                        formatQty(f.qty), f.name.ifBlank { "line" },
-                        onMinus = { onChange(f.copy(qty = (f.qty - 1).coerceAtLeast(1.0))) },
-                        onPlus = { onChange(f.copy(qty = f.qty + 1)) }, minusEnabled = f.qty > 1,
+                    QtyField(
+                        f.qty, "${f.name.ifBlank { "line" }} quantity", original = f.qty, newLine = true,
+                        onChange = { q -> onChange(f.copy(qty = q)) }, onMessage = { qtyMessage = it },
                     )
                     IconButton(onClick = onRemove, modifier = Modifier.size(ReviewSpace.TOUCH_DP.dp).semantics { contentDescription = "Remove line" }) {
                         Text("×", fontSize = iconTextSize(24.dp), color = cs.error, modifier = Modifier.clearAndSetSemantics {})
                     }
                 }
             }
+            FieldMessageText(qtyMessage)
             val hint = if (SUGGESTED_USE_BY in f.suggested) f.useWithinSuggestion(categories) else null
+            val typedDate = f.useBy.date
             when {
                 hint != null -> Text("${hint.text()} · Suggested", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                else -> f.useByDays?.let {
+                typedDate != null -> Text("Use by ${typedDate.shortLabel()} ${typedDate.year}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                else -> f.useBy.days?.let {
                     Text("Use within $it ${if (it == 1L) "day" else "days"}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             }

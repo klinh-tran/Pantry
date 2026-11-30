@@ -100,9 +100,25 @@ data class ItemForm(
     val categoryHint: String? = null,
     /** Photo source: true = the user's photo, false = the Open Food Facts image (default). Only offered when there are both. */
     val showOwnPhoto: Boolean = false,
+    /** Use within shown as a date (Days/Date switch). Only how it's shown: what is saved changes when the user edits it. */
+    val useByAsDate: Boolean = false,
+    /** The date digits the user typed ("02122026"), or null while untouched (the field shows the current use-by). */
+    val useByTyped: String? = null,
+    /** The typed date isn't a full, real date within 10 years: Save waits until it's fixed or cleared. */
+    val useByTypedInvalid: Boolean = false,
 ) {
-    val canSave get() = name.isNotBlank() && categoryId != null
-    val useBy get() = UseByEdit(useByDays, if (useByDays != null) null else useByDate)
+    val canSave get() = name.isNotBlank() && categoryId != null && !useByTypedInvalid
+    /**
+     * The use-by as it would be saved: a date being typed counts once it is a full, valid date (an
+     * empty date field = none); otherwise the stored days or date. Unfinished typing changes nothing.
+     */
+    val useBy: UseByEdit get() = typedUseBy ?: UseByEdit(useByDays, if (useByDays != null) null else useByDate)
+
+    private val typedUseBy: UseByEdit? get() = when {
+        !useByAsDate || useByTyped == null || useByTypedInvalid -> null
+        useByTyped.isEmpty() -> UseByEdit(null, null)
+        else -> app.mypantry.fridge.domain.DateEntry.parse(useByTyped)?.let { UseByEdit(null, it) }
+    }
     fun withUseBy(u: UseByEdit) = copy(useByDays = u.days, useByDate = u.date)
 }
 
@@ -113,6 +129,7 @@ val ItemFormSaver: Saver<ItemForm, List<Any?>> = Saver(
             it.stockId, it.productId, it.name, it.brand, it.variant, it.categoryId, it.qty, it.useByDays, it.photoPath, it.imageUrl, it.emoji,
             it.categoryGuessed, it.addedOn?.toEpochDays(), it.useByDate?.toEpochDays(), it.barcode,
             it.suggested.sorted().joinToString(","), it.receiptRaw, it.receiptGuess, it.receiptNote, it.categoryHint, it.showOwnPhoto,
+            it.useByAsDate, it.useByTyped, it.useByTypedInvalid,
         )
     },
     restore = {
@@ -125,6 +142,7 @@ val ItemFormSaver: Saver<ItemForm, List<Any?>> = Saver(
             it.getOrNull(14) as String?,
             (it.getOrNull(15) as String?)?.split(',')?.filter { s -> s.isNotEmpty() }?.toSet() ?: emptySet(),
             it.getOrNull(16) as String?, it.getOrNull(17) as String?, it.getOrNull(18) as Int? ?: RECEIPT_PLAIN, it.getOrNull(19) as String?, it.getOrNull(20) as Boolean? ?: false,
+            it.getOrNull(21) as Boolean? ?: false, it.getOrNull(22) as String?, it.getOrNull(23) as Boolean? ?: false,
         )
     },
 )
@@ -150,7 +168,7 @@ fun PantryEntry.toForm(): ItemForm {
         stockId = stock.id, productId = product.id, name = product.name, brand = product.brand,
         variant = product.variant, categoryId = product.categoryId, qty = stock.qty,
         useByDays = u.days, photoPath = stock.userPhotoPath, imageUrl = product.officialImageUrl,
-        emoji = categoryEmoji, addedOn = stock.addedOn, useByDate = u.date, barcode = product.barcode,
+        emoji = categoryEmoji, addedOn = stock.addedOn, useByDate = u.date, useByAsDate = u.date != null, barcode = product.barcode,
         showOwnPhoto = stock.showOwnPhoto,
     )
 }
@@ -226,6 +244,41 @@ fun ItemForm.withSuggestedUseBy(categories: List<Category>): ItemForm {
 
 /** The user set, changed or cleared the use-by: theirs from now on. */
 fun ItemForm.withChosenUseBy(u: UseByEdit): ItemForm = withUseBy(u).copy(suggested = suggested - SUGGESTED_USE_BY + USE_BY_CHOSEN)
+
+/**
+ * The Days/Date switch. Only changes how the use-by is shown: the other form shows the converted
+ * value, and nothing that gets saved changes until the user types a date or uses the stepper.
+ * Back to Days, a full valid typed date is kept; an empty, unfinished or invalid one is dropped,
+ * so the use-by is what it was before (an estimate stays days).
+ */
+fun ItemForm.showUseByAsDate(asDate: Boolean): ItemForm {
+    if (asDate == useByAsDate) return this
+    if (asDate) return copy(useByAsDate = true, useByTyped = null, useByTypedInvalid = false)
+    val typedDate = useBy.date.takeIf { useByTyped?.isNotEmpty() == true && !useByTypedInvalid }
+    val kept = if (typedDate != null) withChosenUseBy(UseByEdit(null, typedDate)) else this
+    return kept.copy(useByAsDate = false, useByTyped = null, useByTypedInvalid = false)
+}
+
+/**
+ * The user typed in the date field. Only the text and whether it is a valid date are kept here; it
+ * counts in [ItemForm.useBy] once it is a full, valid date (or the field is empty), so every keystroke
+ * on the way (each one an unfinished date) leaves the stored use-by alone.
+ */
+fun ItemForm.typeUseByDate(typed: String, today: LocalDate): ItemForm {
+    val digits = app.mypantry.fridge.domain.DateEntry.clean(typed)
+    val invalid = app.mypantry.fridge.domain.DateEntry.check(digits, today) is app.mypantry.fridge.domain.DateEntry.Check.Invalid
+    return copy(useByAsDate = true, useByTyped = digits, useByTypedInvalid = invalid)
+}
+
+/**
+ * The Days stepper ([delta] +1 / −1) from [base] (what the sheet shows, the suggestion included):
+ * saves days from then on (a typed date becomes days once stepped).
+ */
+fun ItemForm.stepUseByDays(delta: Int, addedOn: LocalDate, base: UseByEdit = useBy): ItemForm =
+    withChosenUseBy(if (delta > 0) base.later(addedOn) else base.earlier(addedOn)).copy(useByTyped = null, useByTypedInvalid = false)
+
+/** "Clear": no use-by at all. */
+fun ItemForm.clearUseBy(): ItemForm = withChosenUseBy(UseByEdit(null, null)).copy(useByTyped = null, useByTypedInvalid = false)
 
 /** "Use this" on an item that has no use-by: the suggested days, counted from when it was added. */
 fun ItemForm.withUseThis(categories: List<Category>, zone: Zone? = null): ItemForm =
@@ -703,14 +756,14 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
      */
     fun saveAll(lines: List<ItemForm>): Boolean {
         val ok = lines.filter { it.name.isNotBlank() }
-        if (ok.isEmpty() || ok.any { !it.canSave || it.qty <= 0 } || _saving.value) return false
+        if (ok.isEmpty() || ok.any { !it.canSave || it.qty <= 0 || it.qty > app.mypantry.fridge.domain.MAX_QTY } || _saving.value) return false
         _saving.value = true
         _saveResult.value = SaveResult.Saving
         viewModelScope.launch(writer) {
             try {
                 val r = c.stock.tryAddAll(
                     ok.map {
-                        NewStock(it.name, it.categoryId!!, it.brand, it.variant, it.qty, it.useByDays, it.photoPath, it.barcode, it.imageUrl, it.aliasToLearn(), it.showOwnPhoto)
+                        NewStock(it.name, it.categoryId!!, it.brand, it.variant, it.qty, it.useBy.days, it.photoPath, it.barcode, it.imageUrl, it.aliasToLearn(), it.showOwnPhoto, useByDate = it.useBy.date)
                     },
                     today(), c.products,
                 )
@@ -854,7 +907,7 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
                     if (f.stockId == null) {
                         c.products.setBarcode(pid, f.barcode, strict = true)
                         c.products.fillImage(pid, f.imageUrl)
-                        c.stock.add(pid, today(), qty = f.qty, useByDays = u.days, useByDate = u.date, userPhotoPath = f.photoPath, showOwnPhoto = f.showOwnPhoto)
+                        c.stock.add(pid, today(), qty = f.qty, useByDays = u.days, useByDate = u.date, userPhotoPath = f.photoPath, showOwnPhoto = f.showOwnPhoto, typed = true)
                     } else {
                         val s = c.stock.byId(f.stockId) ?: return@transaction
                         oldPhoto = s.userPhotoPath.takeIf { it != f.photoPath }

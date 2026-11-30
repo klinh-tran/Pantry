@@ -100,6 +100,16 @@ class RoomLayoutTest {
         assertEquals(1, layout.soon)
     }
 
+    @Test fun typedUseByDateDrivesTheDotAndTalkBack() {
+        // A typed date (useByDate only, no days), as the edit sheet's Date mode saves it.
+        val typed = e("Oat drink", location = "fridge", useBy = LocalDate(2026, 11, 29))
+        val far = e("Soft cheese", location = "fridge", useBy = LocalDate(2027, 1, 10))
+        val tiles = roomLayout(listOf(typed, far), today).inZone(Zone.Fridge)
+        assertEquals(listOf(true, false), tiles.map { it.soon })
+        assertEquals("Oat drink, in Fridge, eat soon", app.mypantry.fridge.ui.room.tileDescription(tiles[0]))
+        assertEquals("Soft cheese, in Fridge", app.mypantry.fridge.ui.room.tileDescription(tiles[1]))
+    }
+
     @Test fun soonCountIncludesItemsHiddenInOverflow() {
         val bag = List(6) { e("Thing $it", location = "bag", useBy = today) }
         assertEquals(6, roomLayout(bag, today).soon)

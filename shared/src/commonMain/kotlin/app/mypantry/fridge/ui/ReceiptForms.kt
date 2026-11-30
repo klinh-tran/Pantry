@@ -38,13 +38,13 @@ fun receiptForms(items: List<ReceiptItem>, productForAlias: (String) -> Product?
         val form = if (known != null) {
             ItemForm(
                 name = known.name, brand = known.brand, variant = known.variant, categoryId = known.categoryId,
-                imageUrl = known.officialImageUrl, barcode = known.barcode, qty = item.qty,
+                imageUrl = known.officialImageUrl, barcode = known.barcode, qty = item.qty.coerceAtMost(app.mypantry.fridge.domain.MAX_QTY), // summed lines never pass 999
                 receiptRaw = item.raw, receiptNote = RECEIPT_LEARNED,
             )
         } else {
             val g = if (index < ReceiptText.MAX_GUESSED_LINES) ReceiptText.guess(item) else ReceiptText.unguessed(item)
             ItemForm(
-                name = g.name, brand = g.brand, variant = g.variant, qty = item.qty,
+                name = g.name, brand = g.brand, variant = g.variant, qty = item.qty.coerceAtMost(app.mypantry.fridge.domain.MAX_QTY), // summed lines never pass 999
                 categoryId = categories.idForName(g.categoryName) ?: categories.otherId(),
                 // Follows the name as it's edited; the line's other words (brand, flavour) stay as the fallback.
                 categoryGuessed = true, categoryHint = g.categoryName,

@@ -56,7 +56,9 @@ UPDATE StockItem SET qty = ? WHERE id = ? AND deletedAt IS NULL;
 
 adjustQty:
 -- Pantry lines only: a line in the bin never changes (a stale tap does nothing).
-UPDATE StockItem SET qty = MAX(0, qty + :delta) WHERE id = :id AND deletedAt IS NULL;
+-- Never below 0; + stops at 999 (a bigger value from an old backup stays as it is; - takes one off).
+UPDATE StockItem SET qty = MAX(0.0, CASE WHEN :delta > 0.0 THEN MIN(qty + :delta, MAX(qty, 999.0)) ELSE qty + :delta END)
+WHERE id = :id AND deletedAt IS NULL;
 
 delete:
 DELETE FROM StockItem WHERE id = ?;
