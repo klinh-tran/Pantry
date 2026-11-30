@@ -27,47 +27,40 @@ fun List<StockItem>.sortedForEatSoon(): List<StockItem> =
     sortedWith(compareBy(nullsLast()) { it.effectiveUseBy() })
 
 /**
- * How the edit sheet holds a use-by: [days] after the item was added, or, only when the stored
- * date is earlier than the day it was added (so days can't express it), the [date] itself.
- * Never both, so no hidden date can override the days the user sets.
+ * How the edit sheet holds a use-by: an estimate as [days] after the item was added (the stepper,
+ * the "Usually best within" suggestion), or a [date] the user typed (the printed use-by). Never both.
+ * Which one is stored only changes when the user edits it: switching Days/Date just shows the other form.
  */
 data class UseByEdit(val days: Long?, val date: LocalDate?) {
     fun effective(addedOn: LocalDate): LocalDate? = date ?: days?.let { addedOn.plusDaysOrNull(clampUseByDays(it)!!) }
 
-    /** One day later. A date catching up with the added day becomes days again. */
-    fun later(addedOn: LocalDate): UseByEdit = when {
-        date != null -> date.plus(1, DateTimeUnit.DAY).let { d ->
-            if (d >= addedOn) UseByEdit(addedOn.daysUntil(d).toLong(), null) else UseByEdit(null, d)
-        }
-        else -> UseByEdit(((days ?: -1) + 1).coerceAtMost(MAX_USE_BY_DAYS), null)
-    }
+    /** The days the Days stepper shows: the days, or a typed date as days after the added day (0 if earlier). */
+    fun daysShown(addedOn: LocalDate): Long? =
+        days ?: date?.let { addedOn.daysUntil(it).toLong().coerceIn(0, MAX_USE_BY_DAYS) }
 
-    /** One day earlier; below 0 days it clears (as before). */
-    fun earlier(): UseByEdit = when {
-        date != null -> UseByEdit(null, date.plus(-1, DateTimeUnit.DAY))
-        days == null || days <= 0 -> UseByEdit(null, null)
-        else -> UseByEdit(days - 1, null)
+    /** One day later, as days (a typed date becomes days once the stepper is used). */
+    fun later(addedOn: LocalDate): UseByEdit = UseByEdit(((daysShown(addedOn) ?: -1) + 1).coerceAtMost(MAX_USE_BY_DAYS), null)
+
+    /** One day earlier, as days; below 0 days it clears (as before). */
+    fun earlier(addedOn: LocalDate): UseByEdit {
+        val d = daysShown(addedOn)
+        return if (d == null || d <= 0) UseByEdit(null, null) else UseByEdit(d - 1, null)
     }
 
     companion object {
-        /** From the stored fields. An explicit date on/after the added day is turned into days (same date). */
-        fun of(addedOn: LocalDate, useByDays: Long?, useByDate: LocalDate?): UseByEdit = when {
-            useByDate == null -> UseByEdit(clampUseByDays(useByDays), null)
-            addedOn.daysUntil(useByDate) >= 0 -> UseByEdit(addedOn.daysUntil(useByDate).toLong(), null)
-            else -> UseByEdit(null, useByDate)
-        }
+        /** From the stored fields: a stored date stays a date (shown as "Use by"), else the days. */
+        fun of(addedOn: LocalDate, useByDays: Long?, useByDate: LocalDate?): UseByEdit =
+            if (useByDate != null) UseByEdit(null, useByDate) else UseByEdit(clampUseByDays(useByDays), null)
     }
 }
 
 /**
- * The edit sheet's date line. The app records a use-by as days after the item was added (typed with
- * the stepper, or the "Usually best within" suggestion), never a printed date, so it always reads as
- * an estimate and never as "Use by <date>", the UK food-safety term. Before and after saving alike.
- * A date kept as a date (only from an older backup, earlier than the day it was added) is shown plainly.
+ * The edit sheet's date line: a typed date is the printed one ("Use by Wed 2 Dec 2026"); days are
+ * an estimate ("Estimated, around Wed 2 Dec") and never say "Use by", the UK food-safety term.
  */
 fun UseByEdit.dateLine(addedOn: LocalDate): String {
     val d = effective(addedOn) ?: return "No use-by date"
-    return if (date != null) "Dated ${d.shortLabel()} (before it was added)" else "Estimated, around ${d.shortLabel()}"
+    return if (date != null) "Use by ${d.shortLabel()} ${d.year}" else "Estimated, around ${d.shortLabel()}"
 }
 
 /** "Wed 2 Dec" (UK style). */

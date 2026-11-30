@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.mypantry.fridge.db.Category
+import app.mypantry.fridge.domain.DateEntry
 import app.mypantry.fridge.domain.formatQty
 import app.mypantry.fridge.domain.text
 import app.mypantry.fridge.domain.UseByEdit
@@ -184,31 +185,51 @@ fun EditSheet(
                 }
             }
 
-            LabeledRow("Quantity") {
-                Stepper(
-                    formatQty(f.qty), "quantity", onMinus = { f = f.copy(qty = (f.qty - 1).coerceAtLeast(0.0)) },
-                    onPlus = { f = f.copy(qty = f.qty + 1) }, minusEnabled = f.qty > 0,
+            var qtyMessage by remember { mutableStateOf<FieldMessage?>(null) }
+            AdaptiveRow("Quantity") {
+                QtyField(
+                    f.qty, "quantity", original = initial.qty, newLine = f.stockId == null,
+                    onChange = { q -> f = f.copy(qty = q) }, onMessage = { qtyMessage = it },
                 )
             }
+            FieldMessageText(qtyMessage)
             val addedOn = f.addedOn ?: today()
             val useBy = form.useBy
-            val useBySuggested = SUGGESTED_USE_BY in form.suggested
-            LabeledRow(suggestedLabel("Use within (days)", useBySuggested)) {
-                Stepper(
-                    useBy.days?.toString() ?: "—", "use-by days",
-                    onMinus = { f = f.withChosenUseBy(useBy.earlier()) },
-                    onPlus = { f = f.withChosenUseBy(useBy.later(addedOn)) },
-                    minusEnabled = useBy.days != null || useBy.date != null,
-                )
+            val useBySuggested = SUGGESTED_USE_BY in form.suggested && form.useByTyped == null
+            AdaptiveRow(suggestedLabel("Use within", useBySuggested)) {
+                UseWithinSwitch(f.useByAsDate) { asDate -> f = f.showUseByAsDate(asDate) }
+            }
+            if (f.useByAsDate) {
+                // Shows the current use-by as a date; only typing changes what is saved.
+                val digits = f.useByTyped ?: useBy.effective(addedOn)?.let(DateEntry::digitsOf).orEmpty()
+                val message = when (val c = DateEntry.check(digits, today())) {
+                    is DateEntry.Check.Invalid -> FieldMessage(c.message, true)
+                    is DateEntry.Check.Past -> FieldMessage(DateEntry.PAST, false)
+                    else -> null
+                }
+                UseByDateField(digits, message) { typed -> f = f.typeUseByDate(typed, today()) }
+            } else {
+                AdaptiveRow("Days") {
+                    val shown = useBy.daysShown(addedOn)
+                    Stepper(
+                        shown?.toString() ?: "—", "use-by days",
+                        onMinus = { f = f.stepUseByDays(-1, addedOn, base = useBy) },
+                        onPlus = { f = f.stepUseByDays(+1, addedOn, base = useBy) },
+                        minusEnabled = useBy.days != null || useBy.date != null,
+                    )
+                }
+                if (useBy.date != null && useBy.date < addedOn) {
+                    FieldMessageText(FieldMessage("That date is before it was added, so days start at 0.", false))
+                }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val date = useBy.effective(addedOn)
                 Text(
-                    useBy.dateLine(addedOn), // an estimate, never "Use by <date>"
+                    useBy.dateLine(addedOn), // "Use by <date>" only for a typed date; days are an estimate
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                if (date != null) TextButton(onClick = { f = f.withChosenUseBy(UseByEdit(null, null)) }) { Text("Clear") }
+                if (date != null || f.useByTyped?.isNotEmpty() == true) TextButton(onClick = { f = f.clearUseBy() }) { Text("Clear") }
             }
             // "Usually best within": pre-filled on new items; an item you already have is never changed unless you tap "Use this".
             val hint = form.useWithinSuggestion(categories, place)
@@ -258,10 +279,4 @@ fun EditSheet(
 /** "Brand · Suggested" while the value is still the photo's suggestion. */
 fun suggestedLabel(label: String, suggested: Boolean) = if (suggested) "$label · Suggested" else label
 
-@Composable
-private fun LabeledRow(label: String, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f))
-        content()
-    }
-}
+
