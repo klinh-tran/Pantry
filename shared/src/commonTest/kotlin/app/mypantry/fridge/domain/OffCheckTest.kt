@@ -35,7 +35,7 @@ class OffCheckTest {
         assertEquals("Listed in Japanese. Check the name.", note("Senbei", "ja", "en:japan"))
         assertEquals("Listed in another language. Check the name.", note("Something", "xx", "en:nowhere"))
         // A European language without its small words, or with no countries at all: still neutral.
-        assertEquals("Listed in German. Check the name.", note("Snackgurken", "de", "en:germany"))
+        assertEquals("Listed in German. Check the name.", note("Pickelstix", "de", "en:germany"))
         assertEquals("Listed in German. Check the name.", note("Gurken mit Dill", "de"))
     }
 

@@ -66,8 +66,8 @@ class PackTextTest {
     }
 
     @Test fun flavourLineUnderTheName() {
-        val s = PackText.suggest(pack(piece("Tangle Pasta", 200f, 500f, 600f, 130f), piece("Creamy Garlic Flavour", 260f, 660f, 480f, 70f), *noise))!!
-        assertEquals("Tangle Pasta", s.name)
+        val s = PackText.suggest(pack(piece("Moonbrook Pasta", 200f, 500f, 600f, 130f), piece("Creamy Garlic Flavour", 260f, 660f, 480f, 70f), *noise))!!
+        assertEquals("Moonbrook Pasta", s.name)
         assertEquals("Creamy Garlic", s.variant)
     }
 
@@ -96,10 +96,10 @@ class PackTextTest {
     }
 
     @Test fun noPositionsFallsBackToFlatText() {
-        val s = PackText.suggest(TextLayout("Great Taste 2026\nsamyang tangle creamy bulgogi flavour pasta\n105 g\nProduce of Nowhereland"))!!
-        assertEquals("Tangle pasta", s.name)
-        assertEquals("Samyang", s.brand)
-        assertEquals("Creamy bulgogi", s.variant)
+        val s = PackText.suggest(TextLayout("Great Taste 2026\ntesco moonbrook creamy garlic flavour pasta\n105 g\nProduce of Nowhereland"))!!
+        assertEquals("Moonbrook pasta", s.name)
+        assertEquals("Tesco", s.brand)
+        assertEquals("Creamy garlic", s.variant)
     }
 
     @Test fun usableLineFilters() {

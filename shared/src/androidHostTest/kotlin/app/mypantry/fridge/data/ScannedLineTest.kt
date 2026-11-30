@@ -49,7 +49,7 @@ class ScannedLineTest {
 
     @Test fun correctingAScannedLineMovesTheBarcodeToWhatYouSaved() {
         // First time: the looked-up (wrong) record was saved as it was.
-        assertIs<SaveResult.Saved>(stock.tryAddAll(listOf(NewStock("Snackgurken", cupboard, "Made Up Brand", barcode = code, imageUrl = img, claimBarcode = true)), today, products))
+        assertIs<SaveResult.Saved>(stock.tryAddAll(listOf(NewStock("Pickelstix", cupboard, "Made Up Brand", barcode = code, imageUrl = img, claimBarcode = true)), today, products))
         val wrong = products.byBarcode(code)!!
         // Next scan finds that product (yours wins); you correct the name and save again.
         assertIs<SaveResult.Saved>(stock.tryAddAll(listOf(NewStock("Crunchy gherkins", cupboard, "Pickle Co", barcode = code, claimBarcode = true)), today, products))
@@ -70,7 +70,7 @@ class ScannedLineTest {
 
     @Test fun yourOwnProductWinsOverACachedRecord() = runBlocking {
         var asked = 0
-        val fetcher = OffFetcher { asked++; HttpReply(200, """{"status":1,"product":{"product_name":"Snackgurken","lang":"de","countries_tags":["en:germany"]}}""") }
+        val fetcher = OffFetcher { asked++; HttpReply(200, """{"status":1,"product":{"product_name":"Pickelstix","lang":"de","countries_tags":["en:germany"]}}""") }
         val lookup = BarcodeLookupService(db, fetcher) { today }
         // Nothing of yours yet: Open Food Facts answers (and is cached).
         assertIs<BarcodeAnswer.Off>(answerBarcode(code, { products.byBarcode(it) }, lookup::lookup))
@@ -120,7 +120,7 @@ class ScannedLineTest {
     }
 
     @Test fun notThisProductClearsTheLookedUpDetailsButKeepsTheBarcode() {
-        val f = ItemForm(name = "Snackgurken", brand = "Made Up Brand", variant = "370 ml", imageUrl = img, barcode = code, categoryId = cupboard,
+        val f = ItemForm(name = "Pickelstix", brand = "Made Up Brand", variant = "370 ml", imageUrl = img, barcode = code, categoryId = cupboard,
             lookupSource = LOOKUP_OFF, lookupNote = "Listed in German. Check the name.")
         val n = f.notThisProduct()
         assertEquals(listOf("", "", ""), listOf(n.name, n.brand, n.variant))
@@ -132,7 +132,7 @@ class ScannedLineTest {
         // Remove photo keeps the details; your own photo, if any, then shows.
         val p = f.copy(photoPath = "/photos/mine.jpg").withoutLookedUpPhoto()
         assertNull(p.imageUrl)
-        assertEquals("Snackgurken", p.name)
+        assertEquals("Pickelstix", p.name)
         assertTrue(p.showOwnPhoto)
     }
 
