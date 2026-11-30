@@ -10,20 +10,20 @@ class PhotoTextTest {
         val s = suggestFromPhotoText("samyang tangle creamy bulgogi flavour pasta pasta with creamy bulgogi flavour sauce 105 g halal")!!
         assertEquals("Samyang", s.brand)
         assertEquals("Tangle pasta", s.name)
-        assertEquals("Creamy bulgogi · 105 g", s.variant)
+        assertEquals("Creamy bulgogi", s.variant)
         assertEquals(CategoryNames.CUPBOARD, s.categoryName)
     }
 
     @Test fun lineBreaksAndCapitalsDontMatter() {
         val s = suggestFromPhotoText("SAMYANG\nTANGLE\nCreamy Bulgogi Flavour\nPASTA\n105g")!!
-        assertEquals(PhotoSuggestion("Tangle pasta", "Samyang", "Creamy bulgogi · 105 g", CategoryNames.CUPBOARD), s)
+        assertEquals(PhotoSuggestion("Tangle pasta", "Samyang", "Creamy bulgogi", CategoryNames.CUPBOARD), s)
     }
 
     @Test fun aFoodFlavourIsNotTakenForTheProductLine() {
         val s = suggestFromPhotoText("Nissin Cup Noodles Chicken Flavour 64g")!!
         assertEquals("Nissin", s.brand)
         assertEquals("Noodles", s.name)
-        assertEquals("Chicken · 64 g", s.variant)
+        assertEquals("Chicken", s.variant) // sizes are left out
     }
 
     @Test fun brandsWithApostrophesAndSymbols() {
@@ -37,12 +37,12 @@ class PhotoTextTest {
         val s = suggestFromPhotoText("Golden Lotus jasmine rice 1kg")!!
         assertEquals("", s.brand)
         assertEquals("Rice", s.name)
-        assertEquals("1 kg", s.variant)
+        assertEquals("", s.variant) // sizes are left out
     }
 
-    @Test fun packSizes() {
-        assertEquals("Mild · 2 x 250 g", suggestFromPhotoText("tesco mild flavour cheese 2x250g")!!.variant)
-        assertEquals("1.5 l", suggestFromPhotoText("Coca-Cola 1,5 litres")!!.variant)
+    @Test fun packSizesNeverGoInFlavour() {
+        assertEquals("Mild", suggestFromPhotoText("tesco mild flavour cheese 2x250g")!!.variant)
+        assertEquals("", suggestFromPhotoText("Coca-Cola 1,5 litres")?.variant.orEmpty())
     }
 
     @Test fun brandWordsInsideOtherWordsDontCount() {

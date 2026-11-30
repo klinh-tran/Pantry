@@ -22,10 +22,18 @@ data class TextPiece(
     val block: Int = 0,
     val line: Int = 0,
     val angle: Float? = null,
+    /** The reader's confidence 0–1, when it gives one (packs drop unsure lines). */
+    val confidence: Float? = null,
 )
 
 /** What the text reader saw: the plain text, and the pieces with their positions when it has them. */
-data class TextLayout(val text: String, val pieces: List<TextPiece> = emptyList())
+data class TextLayout(
+    val text: String,
+    val pieces: List<TextPiece> = emptyList(),
+    /** The upright photo's size in the pieces' units, or 0 when unknown (then the text's own box is the frame). */
+    val width: Int = 0,
+    val height: Int = 0,
+)
 
 /**
  * Rebuilds a receipt's printed rows from where the pieces are. ML Kit reads a receipt in blocks,

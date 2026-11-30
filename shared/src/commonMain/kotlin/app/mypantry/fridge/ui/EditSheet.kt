@@ -57,7 +57,6 @@ import app.mypantry.fridge.domain.UseByEdit
 import app.mypantry.fridge.domain.dateLine
 import app.mypantry.fridge.domain.FieldLimits
 import app.mypantry.fridge.domain.suggestCategory
-import app.mypantry.fridge.domain.suggestFromPhotoText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,11 +67,13 @@ fun EditSheet(
     /** Shown above the form, e.g. why a scan opened it ("Not on Open Food Facts yet…"). */
     note: String? = null,
     /** Reads the words on a photo; null = no text reading on this device. */
-    readText: (suspend (String) -> String?)? = null,
+    readText: (suspend (String) -> app.mypantry.fridge.domain.TextLayout?)? = null,
     /** True when [initial] arrives with a fresh photo to read (Add flow → Photo of an item). */
     readInitialPhoto: Boolean = false,
+    /** Opens straight on the camera ("Take photo" on a scanned review line); the new photo then shows. */
+    openCamera: Boolean = false,
 ) {
-    var camera by rememberSaveable { mutableStateOf(false) }
+    var camera by rememberSaveable { mutableStateOf(openCamera) }
     var f by rememberSaveable(initial, stateSaver = ItemFormSaver) { mutableStateOf(initial) }
     // New items follow the suggestion from the name (else "Other") until the user picks;
     // categories may arrive after the sheet opens. Nothing is saved until they tap the button.
@@ -95,7 +96,7 @@ fun EditSheet(
         reading = true
         val text = try { read(path) } finally { reading = false }
         if (f.photoPath != path) return@LaunchedEffect
-        val s = text?.let(::suggestFromPhotoText)
+        val s = text?.let(app.mypantry.fridge.domain.PackText::suggest) // by layout; flat text when there are no positions
         if (s != null) f = f.withPhotoSuggestion(s)
         readNote = if (s != null) "Filled in from the label. Check the fields marked Suggested; your photo is attached."
         else "Couldn't read the label. Type the details; your photo is attached."
@@ -251,7 +252,7 @@ fun EditSheet(
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     CameraScreen(
                         CameraMode.Photo, motion = false, lookingUp = false, onBarcode = {},
-                        onPhoto = { path -> f = f.copy(photoPath = path); camera = false },
+                        onPhoto = { path -> f = f.copy(photoPath = path, showOwnPhoto = f.showOwnPhoto || openCamera); camera = false },
                         onCancel = { camera = false },
                     )
                 }

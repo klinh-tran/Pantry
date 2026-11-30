@@ -2,6 +2,8 @@ package app.mypantry.fridge.data.lookup
 
 import app.mypantry.fridge.domain.FieldLimits
 import app.mypantry.fridge.domain.ImageLinks
+import app.mypantry.fridge.domain.OffCheck
+import app.mypantry.fridge.domain.OffFacts
 import app.mypantry.fridge.domain.SafeText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,7 +23,12 @@ data class OffProduct(
     val categoryHint: String = "",
     /** Only an https Open Food Facts image link, else null. */
     val imageUrl: String? = null,
-)
+    /** Language and countries of the record (null: cached before these were kept). */
+    val facts: OffFacts? = null,
+) {
+    /** A short "check the name" note when the record doesn't look like a UK shop's ([OffCheck.note]), else null. */
+    val note: String? get() = facts?.let { OffCheck.note(name, it) }
+}
 
 sealed interface LookupResult {
     data class Found(val product: OffProduct) : LookupResult
@@ -32,7 +39,7 @@ sealed interface LookupResult {
 
 object OpenFoodFacts {
     private const val FIELDS =
-        "product_name,product_name_en,generic_name,generic_name_en,brands,quantity,image_front_url,image_url,categories_tags"
+        "product_name,product_name_en,generic_name,generic_name_en,brands,quantity,image_front_url,image_url,categories_tags,lang,countries_tags"
 
     /** One https request per lookup, only the fields we use. [barcode] must already be normalised. */
     fun url(barcode: String) = "https://world.openfoodfacts.org/api/v2/product/$barcode.json?fields=$FIELDS"
@@ -56,9 +63,16 @@ object OpenFoodFacts {
         if (status == 0) return LookupResult.NotFound(barcode)
         val p = root["product"] as? JsonObject ?: return LookupResult.Failed(barcode, offline = false)
         fun text(key: String) = clean((p[key] as? JsonPrimitive)?.takeIf { it.isString }?.content)
-        val name = text("product_name_en").ifEmpty { text("product_name") }
-            .ifEmpty { text("generic_name_en") }.ifEmpty { text("generic_name") }
-        if (name.isEmpty()) return LookupResult.NotFound(barcode)
+        val lang = text("lang").lowercase()
+        // English fields first (the name, then the description), then the record's main name. Only
+        // an _en field counts as English for the check note.
+        val (name, english) = listOf(
+            text("product_name_en") to true, text("generic_name_en") to true,
+            text("product_name") to false, text("generic_name") to false,
+        ).firstOrNull { it.first.isNotEmpty() } ?: return LookupResult.NotFound(barcode)
+        val countries = (p["countries_tags"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.takeIf { t -> t.isString }?.content?.lowercase()?.take(60) }
+            .take(20)
         val brand = clean(text("brands").split(',').firstOrNull())
         val image = listOf(text("image_front_url"), text("image_url")).firstOrNull { it.isNotEmpty() && ImageLinks.isAllowed(it) }
         val hint = (p["categories_tags"] as? JsonArray).orEmpty()
@@ -66,7 +80,7 @@ object OpenFoodFacts {
             .filter { it.startsWith("en:") }
             .joinToString(" ") { it.removePrefix("en:").replace('-', ' ') }
             .take(FieldLimits.TEXT)
-        return LookupResult.Found(OffProduct(barcode, name, brand, text("quantity"), hint, image))
+        return LookupResult.Found(OffProduct(barcode, name, brand, text("quantity"), hint, image, OffFacts(lang.take(8), countries, english)))
     }
 
     /** Removes control and bidi characters, collapses whitespace, trims, and cuts to the field limit (same as the repositories). */
