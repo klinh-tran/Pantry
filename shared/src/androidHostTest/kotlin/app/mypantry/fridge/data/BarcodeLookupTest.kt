@@ -44,7 +44,7 @@ class BarcodeLookupTest {
     @Test fun parsesAndCleansAProduct() {
         val r = assertIs<LookupResult.Found>(OpenFoodFacts.parse(code, 200, fage))
         assertEquals(
-            OffProduct(code, "Greek yoghurt", "Fage", "500 g", "dairies yogurts", "https://images.openfoodfacts.org/images/products/520/front_en.jpg"),
+            OffProduct(code, "Greek yoghurt", "Fage", "500 g", "dairies yogurts", "https://images.openfoodfacts.org/images/products/520/front_en.jpg", app.mypantry.fridge.domain.OffFacts("", emptyList(), true)),
             r.product,
         )
     }

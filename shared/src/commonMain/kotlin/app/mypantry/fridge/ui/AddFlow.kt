@@ -107,7 +107,7 @@ private const val NO_SHEET = -2
 fun AddFlow(
     categories: List<Category>, saving: Boolean, motion: Boolean, saveResult: SaveResult,
     lookup: LookupUi, onScan: (String) -> Unit, onLookupUsed: (Long) -> Unit, onCancelLookup: () -> Unit,
-    readText: (suspend (String) -> String?)?,
+    readText: (suspend (String) -> app.mypantry.fridge.domain.TextLayout?)?,
     receipt: ReceiptUi, onReadReceipt: () -> Unit, onReceiptUsed: (Long) -> Unit,
     /** Receipt photos waiting to be read (kept by the view model, never in saved state). */
     receiptPhotos: List<String>,
@@ -122,6 +122,8 @@ fun AddFlow(
     var stage by rememberSaveable { mutableStateOf(AddStage.Choose) }
     var lines by rememberSaveable(stateSaver = ItemFormListSaver) { mutableStateOf(emptyList<ItemForm>()) }
     var sheetFor by rememberSaveable { mutableIntStateOf(NO_SHEET) }
+    /** The edit sheet opens straight on the camera ("Take photo" on a scanned line). */
+    var sheetCamera by rememberSaveable { mutableStateOf(false) }
     // Lines shown before this count slide in one after another; later ones slide in on their own.
     var staggered by rememberSaveable { mutableIntStateOf(0) }
     var filingDone by rememberSaveable { mutableStateOf(false) }
@@ -260,7 +262,8 @@ fun AddFlow(
                 undoBar = {
                     if (undoShowing) ReviewUndoBar(undoSeq, undoText, motion, onUndo = putBack, onHide = { undoShowing = false })
                 },
-                onEditDetails = { sheetFor = it },
+                onEditDetails = { sheetCamera = false; sheetFor = it },
+                onTakePhoto = { sheetCamera = true; sheetFor = it },
                 photos = photos, onDismissPhoto = onDismissPhoto,
                 onAddLine = { draft = null; sheetNote = null; sheetFor = NEW_LINE },
                 onBack = { stage = AddStage.Choose },
@@ -304,16 +307,21 @@ fun AddFlow(
             note = if (idx == NEW_LINE) sheetNote else null,
             readText = readText,
             readInitialPhoto = idx == NEW_LINE && draft?.photoPath != null,
-            onDismiss = { sheetFor = NO_SHEET; draft = null; sheetNote = null },
+            openCamera = sheetCamera && idx != NEW_LINE,
+            onDismiss = { sheetFor = NO_SHEET; sheetCamera = false; draft = null; sheetNote = null },
             onSave = { f ->
                 draft = null; sheetNote = null
                 if (idx in lines.indices) {
-                    lines = lines.toMutableList().also { it[idx] = f }
+                    val old = lines[idx]
+                    // A typed name replaces the looked-up one: its check note no longer applies.
+                    val kept = if (f.name != old.name) f.copy(lookupNote = null) else f
+                    lines = lines.toMutableList().also { it[idx] = kept }
                 } else {
                     if (stage == AddStage.Choose && lines.isEmpty()) staggered = 1
                     lines = lines + f
                 }
                 sheetFor = NO_SHEET
+                sheetCamera = false
                 stage = AddStage.Review
             },
             onUseUp = {},
@@ -406,6 +414,7 @@ private fun ReviewLines(
     onAddLine: () -> Unit, onBack: () -> Unit, onConfirm: () -> Unit,
     photos: PhotoSuggestUi = PhotoSuggestUi(), onDismissPhoto: (String) -> Unit = {},
     onRemoveCheckThis: () -> Unit = {}, onClearAll: () -> Unit = {}, undoBar: @Composable () -> Unit = {},
+    onTakePhoto: (Int) -> Unit = {},
 ) {
     val count = lines.count { it.name.isNotBlank() }
     val checkCount = lines.count { it.showsCheckThis() }
@@ -477,6 +486,8 @@ private fun ReviewLines(
                         ReviewLine(
                             f, categories, { onChange(i, it) }, { onRemove(i) }, { onEditDetails(i) },
                             photo = f.packPhoto(photos), motion = motion, onDismissPhoto = onDismissPhoto,
+                            onNotThis = { onChange(i, f.notThisProduct()); onEditDetails(i) },
+                            onTakePhoto = { onTakePhoto(i) },
                         )
                     }
                 }
@@ -486,6 +497,13 @@ private fun ReviewLines(
         }
         undoBar() // above Confirm, never over a line
         Surface(tonalElevation = 2.dp) {
+          Column {
+            skippedLinesText(lines.size - count, done = false)?.let {
+                Text(
+                    it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             Button(
                 onClick = onConfirm, enabled = valid && !saving,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 54.dp), // grows at large font sizes
@@ -500,6 +518,7 @@ private fun ReviewLines(
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
+          }
         }
     }
 }
@@ -586,6 +605,7 @@ private fun SlideIn(motion: Boolean, delayMs: Int, content: @Composable () -> Un
 private fun ReviewLine(
     f: ItemForm, categories: List<Category>, onChange: (ItemForm) -> Unit, onRemove: () -> Unit, onDetails: () -> Unit,
     photo: Pair<String, app.mypantry.fridge.domain.PackPhoto>? = null, motion: Boolean = false, onDismissPhoto: (String) -> Unit = {},
+    onNotThis: () -> Unit = {}, onTakePhoto: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val category = categories.firstOrNull { it.id == f.categoryId }
@@ -595,14 +615,18 @@ private fun ReviewLine(
         colors = CardDefaults.cardColors(containerColor = cs.surface), modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (f.needsName) NeedsNameTag()
             f.receiptRaw?.let { Text("Read as: $it", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+            val scanned = f.lookupLabel() != null
+            if (scanned) ScannedLinePanel(f, onNotThis, onTakePhoto, onRemovePhoto = { onChange(f.withoutLookedUpPhoto()) })
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    ItemImage(f.imageUrl, f.photoPath, category?.emoji ?: "🛒", showOwnPhoto = f.showOwnPhoto, categoryName = category?.name, itemName = f.name)
+                    // Scanned lines show the looked-up picture bigger, so a wrong one is easy to spot.
+                    ItemImage(f.imageUrl, f.photoPath, category?.emoji ?: "🛒", size = if (scanned) 96.dp else 56.dp, showOwnPhoto = f.showOwnPhoto, categoryName = category?.name, itemName = f.name)
                     TextButton(onClick = onDetails) { Text("Details") }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(f.name, { onChange(f.copy(name = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_NAME).withSuggestedCategory(categories).withSuggestedUseBy(categories)) }, label = { Text(suggestedLabel("Item name", SUGGESTED_NAME in f.suggested), maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.name, { onChange(f.copy(name = it.take(FieldLimits.TEXT), suggested = f.suggested - SUGGESTED_NAME, lookupNote = null).withSuggestedCategory(categories).withSuggestedUseBy(categories)) }, label = { Text(suggestedLabel("Item name", SUGGESTED_NAME in f.suggested), maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     // Labels stay on one line: side by side only when both fit, else under each other.
                     val brandLabel = suggestedLabel("Brand", SUGGESTED_BRAND in f.suggested)
                     val variantLabel = suggestedLabel("Flavour / type", SUGGESTED_VARIANT in f.suggested)
