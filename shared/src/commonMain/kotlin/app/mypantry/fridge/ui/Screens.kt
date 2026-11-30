@@ -38,7 +38,8 @@ import app.mypantry.fridge.domain.stampFor
 import app.mypantry.fridge.domain.label
 import app.mypantry.fridge.domain.matches
 import app.mypantry.fridge.domain.eatSoonEntries
-import app.mypantry.fridge.domain.MealIdea
+import app.mypantry.fridge.domain.Idea
+import app.mypantry.fridge.domain.IdeaCuisine
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.graphicsLayer
@@ -144,8 +145,9 @@ fun EatSoonScreen(
 
 @Composable
 fun IdeasScreen(
-    theme: AppTheme, mood: Mood, soonCount: Int, entries: List<PantryEntry>, ideas: List<MealIdea>?,
+    theme: AppTheme, mood: Mood, soonCount: Int, entries: List<PantryEntry>, ideas: List<Idea>?,
     streak: Int, saved: Long, motion: Boolean,
+    cuisine: IdeaCuisine = IdeaCuisine.All, onCuisine: (IdeaCuisine) -> Unit = {},
 ) {
     val total = entries.sumOf { it.stock.qty }
     val clock by rememberClock(motion)
@@ -175,20 +177,24 @@ fun IdeasScreen(
                 }
             }
         }
+        item { CuisineFilter(cuisine, onCuisine) }
         val top = ideas?.firstOrNull()
         // ideas == null: still working them out off the main thread, so show nothing rather than "no ideas".
         if (ideas != null && top == null) {
             item {
                 Text(
-                    if (entries.isEmpty()) "Add a few things and meal ideas will show up here."
-                    else "No meal ideas from what you have yet. Add a few basics like eggs, pasta or rice.",
+                    when {
+                        entries.isEmpty() -> "Add a few things and meal ideas will show up here."
+                        cuisine == IdeaCuisine.Vietnamese -> "No Vietnamese ideas from what you have yet. Rice, noodles, eggs or tofu with a sauce you have will start some."
+                        else -> "No meal ideas from what you have yet. Add a few basics like eggs, pasta or rice."
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
         } else if (top != null) {
             item { IdeaCard(top, tonight = true) }
             if (ideas.size > 1) item { Text("More ideas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-            items(ideas.drop(1), key = { it.recipe.name }) { IdeaCard(it, tonight = false) }
+            items(ideas.drop(1), key = { it.id }) { IdeaCard(it, tonight = false) }
             item {
                 Text(
                     "Assumes you have salt, oil and spices. Ideas use what's due soon first.",
@@ -201,33 +207,6 @@ fun IdeasScreen(
                 StatTile(streak.toString(), "day no-waste streak", Color(0xFFFFE3B8), Color(0xFF6B3E00), Modifier.weight(1f))
                 StatTile(saved.toString(), "saved from the bin", Color(0xFFD7F0DC), Color(0xFF1D4A30), Modifier.weight(1f))
             }
-        }
-    }
-}
-
-@Composable
-private fun IdeaCard(idea: MealIdea, tonight: Boolean) {
-    val bg = if (tonight) Color(0xFFEDE3FA) else MaterialTheme.colorScheme.surface
-    val fg = if (tonight) Color(0xFF43286B) else MaterialTheme.colorScheme.onSurface
-    Surface(
-        color = bg, contentColor = fg, shape = RoundedCornerShape(20.dp),
-        border = if (tonight) null else BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (tonight) Text("Tonight idea", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold)
-            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(LineIcons.recipe(idea.recipe.name), 32.dp)
-                Spacer(Modifier.width(10.dp))
-                Text(idea.recipe.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-            }
-            val soon = idea.have.filter { it.dueSoon }
-            if (soon.isNotEmpty()) {
-                Text("Uses up soon: " + soon.joinToString { it.itemName }, fontWeight = FontWeight.Bold, color = if (tonight) fg else MaterialTheme.colorScheme.error)
-            }
-            Text("You have: " + idea.have.joinToString { "✓ ${it.itemName}" })
-            if (idea.missing.isNotEmpty()) Text("Missing: " + idea.missing.joinToString { "✗ $it" })
-            else Text("You have everything!", fontWeight = FontWeight.Bold)
         }
     }
 }

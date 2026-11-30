@@ -219,7 +219,8 @@ fun App(container: AppContainer) {
                     else -> {
                         // Collected only while this tab shows, so the matching only runs when needed.
                         val ideas by vm.ideas.collectAsStateWithLifecycle()
-                        IdeasScreen(theme, mood, soon, entries, ideas, streak.current(today), savedCount, motion)
+                        val cuisine by vm.ideasCuisine.collectAsStateWithLifecycle()
+                        IdeasScreen(theme, mood, soon, entries, ideas, streak.current(today), savedCount, motion, cuisine, vm::setIdeasCuisine)
                     }
                 }
               }

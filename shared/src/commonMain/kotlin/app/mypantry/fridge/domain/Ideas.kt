@@ -34,7 +34,8 @@ val BuiltInRecipes: List<Recipe> = listOf(
     Recipe("Cheese omelette", "🍳", listOf(ing("eggs", "egg"), cheese, ing("filling", "mushroom", "pepper", "spinach", "ham", "tomato", "onion"))),
     Recipe("Spaghetti bolognese", "🍝", listOf(pasta, ing("mince", "mince", "minced beef"), tomato, ing("onion"))),
     Recipe("Chicken stir-fry", "🥢", listOf(ing("chicken"), ing("noodles or rice", "noodle", "rice"), stirVeg)),
-    Recipe("Noodle soup", "🍜", listOf(ing("noodles", "noodle"), ing("egg"), greens)),
+    // Instant noodles count: Hảo Hảo, Shin Ramyun, Mi Goreng, pot noodles…
+    Recipe("Noodle soup", "🍜", listOf(ing("noodles", "noodle", "ramen", "ramyun", "mi goreng", "mie goreng", "hao hao", "indomie", "mi goi", "mi tom", "mi an lien"), ing("egg"), greens)),
     Recipe("Jacket potato", "🥔", listOf(ing("potato"), ing("topping", "cheese", "cheddar", "baked bean", "tuna", "coleslaw"))),
     Recipe("Beans on toast", "🍞", listOf(ing("baked beans", "baked bean"), bread)),
     Recipe("Cheese toastie", "🥪", listOf(bread, cheese, ing("ham or tomato", "ham", "tomato"))),
