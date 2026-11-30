@@ -45,7 +45,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mypantry.fridge.domain.PantryEntry
@@ -83,9 +82,11 @@ fun PagesView(
             key = { groups[it].first().product.categoryId },
         ) { page ->
             val group = groups[page]
+            // A clearly visible page (surface colour and outline, like the item cards), filling the space down to the arrows.
             Surface(
                 shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
-                tonalElevation = 1.dp, shadowElevation = 3.dp,
+                color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 3.dp,
+                border = androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp).graphicsLayer {
                     if (reduced) return@graphicsLayer
                     // -1 = page waiting on the right, 0 = centred, +1 = page leaving on the left.
@@ -117,7 +118,7 @@ fun PagesView(
         }
 
         val current = pager.currentPage.coerceIn(0, (groups.size - 1).coerceAtLeast(0))
-        // Leave room for the round + button on the right.
+        // Just above the bottom tabs (the + is in the top bar now).
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = AddButtonSpace.PAGES_BOTTOM_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -132,7 +133,7 @@ fun PagesView(
                 Text(
                     "${groups[current].first().categoryName} · ${current + 1}/${groups.size}",
                     style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, // wraps at large font, never "…"
                 )
             }
             ArrowButton("›", "Next page", enabled = current < groups.size - 1) { go(current + 1) }
