@@ -87,11 +87,14 @@ private val keywordTable: Map<String, String> = buildMap {
             "pizza, frozen peas, ice")
         add(CUPBOARD, "rice, pasta, spaghetti, penne, fusilli, macaroni, tagliatelle, lasagne sheet, noodle, instant noodle, flour, sugar, salt, " +
             "oil, olive oil, vinegar, cereal, cornflakes, porridge, oat, granola, muesli, bean, baked bean, kidney bean, lentil, chickpea, " +
-            "tin, tinned, canned, tuna, sardine, soup, stock, stock cube, chicken stock, jam, marmalade, honey, peanut butter, spread, coconut milk, chopped tomato, tomato puree, passata, " +
+            "tin, tinned, canned, tuna, sardine, soup, stock, stock cube, chicken stock, hat nem, bot canh, bot nem, jam, marmalade, honey, peanut butter, spread, coconut milk, chopped tomato, tomato puree, passata, " +
             "couscous, quinoa, baking powder, yeast, stuffing, curry paste, spice, paprika, cumin, cinnamon, custard powder")
         add(SAUCES, "sauce, ketchup, mayonnaise, mayo, mustard, gravy, gravy granules, brown sauce, soy sauce, pasta sauce, curry sauce, " +
             "hot sauce, chilli sauce, sweet chilli sauce, sriracha, bbq sauce, barbecue sauce, dressing, salad dressing, salad cream, pesto, " +
-            "mint sauce, tartare sauce, worcestershire sauce, hoisin, aioli, relish, condiment")
+            "mint sauce, tartare sauce, worcestershire sauce, hoisin, aioli, relish, condiment, " +
+            // Vietnamese sauces, typed with or without accents (bottles that don't scan get typed in).
+            "fish sauce, oyster sauce, nuoc mam, tuong ot, tuong den, tuong ca, dau hao, nuoc tuong, xi dau, mam tom, mam tep, " +
+            "mam ruoc, sa te, shrimp paste, maggi seasoning, seasoning sauce")
         add(SNACKS, "crisp, chocolate, milk chocolate, dark chocolate, biscuit, cookie, sweet, popcorn, pretzel, nut, peanut, cashew, almond, " +
             "cracker, cereal bar, snack bar, snack, flapjack, rice cake, jelly baby, mint chocolate")
         add(DRINKS, "water, sparkling water, juice, orange juice, apple juice, squash, cola, lemonade, coffee, tea, tea bag, beer, lager, " +

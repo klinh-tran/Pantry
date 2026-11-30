@@ -47,8 +47,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
-import app.mypantry.fridge.domain.MealIdea
-import app.mypantry.fridge.domain.mealIdeas
+import app.mypantry.fridge.domain.Idea
+import app.mypantry.fridge.domain.IdeaCuisine
+import app.mypantry.fridge.domain.ideasFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.IO
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
@@ -366,9 +368,26 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     val today: StateFlow<LocalDate> = app.mypantry.fridge.domain.todayTicks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), today())
 
+    /** The Ideas tab's cuisine filter (All / Vietnamese / Everyday UK), remembered in settings. */
+    val ideasCuisine: StateFlow<IdeaCuisine> = c.settings.observe(IdeaCuisine.KEY).map { IdeaCuisine.fromStored(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), IdeaCuisine.All)
+
+    fun setIdeasCuisine(cuisine: IdeaCuisine) = io { c.settings.put(IdeaCuisine.KEY, cuisine.stored) }
+
+    /** The Vietnamese dish list (composeResources/files/dishes.json), read once when Ideas first needs it; null if unreadable. */
+    private val dishBook = viewModelScope.async(Dispatchers.Default, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+        try {
+            app.mypantry.fridge.domain.DishBooks.parse(app.mypantry.fridge.resources.Res.readBytes("files/dishes.json").decodeToString())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null // Everyday UK ideas still show
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val ideas: StateFlow<List<MealIdea>?> = combine(c.stock.observeEntries(), today) { e, d -> e to d }
-        .mapLatest { (e, d) -> mealIdeas(e, d) }
+    val ideas: StateFlow<List<Idea>?> = combine(c.stock.observeEntries(), today, ideasCuisine) { e, d, k -> Triple(e, d, k) }
+        .mapLatest { (e, d, k) -> ideasFor(e, d, dishBook.await(), k) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
