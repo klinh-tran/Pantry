@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +39,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.platform.LocalDensity
@@ -124,6 +124,22 @@ fun iconTextSize(size: Dp): TextUnit = with(LocalDensity.current) { size.toSp() 
 /** Font size from which item cards put the stepper under the name, so a long name still fits (e.g. 200%). */
 const val LARGE_FONT_SCALE = 1.5f
 
+/** Item rows: the picture, the gap after it, the −/+ stepper (two 48 dp buttons and the count) and the least room the text needs beside it. */
+object ItemRow {
+    const val IMAGE_DP = 56f
+    const val GAP_DP = 12f
+    const val STEPPER_DP = 48f + 48f + 52f
+    const val MIN_TEXT_DP = 64f // about 7–8 letters: every phone ≥ 360 dp keeps the −/+ beside the text in Scroll and Pages
+}
+
+/**
+ * True when an item row's −/+ goes under the text: at large font ([LARGE_FONT_SCALE] and up), or
+ * when the text column beside it would be narrower than [ItemRow.MIN_TEXT_DP] ([widthDp] = the
+ * row's inner width, e.g. a cover screen). The stepper itself never shrinks.
+ */
+fun stepperBelow(widthDp: Float, fontScale: Float): Boolean =
+    fontScale >= LARGE_FONT_SCALE || widthDp - ItemRow.IMAGE_DP - ItemRow.GAP_DP - ItemRow.STEPPER_DP < ItemRow.MIN_TEXT_DP
+
 @Composable
 fun Stepper(value: String, label: String, onMinus: () -> Unit, onPlus: () -> Unit, minusEnabled: Boolean = true) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -160,30 +176,32 @@ fun ItemCard(entry: PantryEntry, today: LocalDate, onClick: () -> Unit, onDelta:
         val v = t.value
         scaleX = poofScale(v); scaleY = poofScale(v); alpha = poofAlpha(v)
     }
-    // Large system font: the stepper goes under the text, and names may use two lines.
-    val large = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
-    val lines = if (large) 2 else 1
+    val fontScale = LocalDensity.current.fontScale
     val qty = entry.stock.qty
     val stepper = @Composable {
         Stepper(formatQty(qty), entry.product.name, onMinus = { onDelta(-1.0) }, onPlus = { onDelta(1.0) }, minusEnabled = qty > 0)
     }
     Card(Modifier.fillMaxWidth().then(poofMod).then(modifier).clickable(onClickLabel = "Edit ${entry.product.name}", onClick = onClick)) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ItemImage(entry.product.officialImageUrl, entry.stock.userPhotoPath, entry.categoryEmoji, showOwnPhoto = entry.stock.showOwnPhoto, categoryName = entry.categoryName, itemName = entry.product.name)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(entry.product.name, fontWeight = FontWeight.SemiBold, maxLines = lines, overflow = TextOverflow.Ellipsis)
-                    val sub = entry.subtitle()
-                    if (sub.isNotEmpty()) {
-                        Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = lines, overflow = TextOverflow.Ellipsis)
+        // Names, brand and flavour wrap onto as many lines as they need (never "…"); the row grows.
+        // The −/+ sits under the text at large font or when the text would be too narrow beside it.
+        BoxWithConstraints(Modifier.padding(12.dp)) {
+            val below = stepperBelow(maxWidth.value, fontScale)
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ItemImage(entry.product.officialImageUrl, entry.stock.userPhotoPath, entry.categoryEmoji, showOwnPhoto = entry.stock.showOwnPhoto, categoryName = entry.categoryName, itemName = entry.product.name)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(entry.product.name, fontWeight = FontWeight.SemiBold)
+                        val sub = entry.subtitle()
+                        if (sub.isNotEmpty()) {
+                            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        UseByChip(entry.stock.daysLeft(today), typed = entry.stock.useByDate != null)
                     }
-                    UseByChip(entry.stock.daysLeft(today), typed = entry.stock.useByDate != null)
+                    if (!below) stepper()
                 }
-                if (!large) stepper()
+                if (below) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) { stepper() }
             }
-            if (large) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) { stepper() }
         }
     }
 }

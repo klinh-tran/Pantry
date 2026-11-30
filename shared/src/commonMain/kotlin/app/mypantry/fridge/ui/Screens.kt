@@ -47,7 +47,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlinx.datetime.LocalDate
 
-private val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = AddButtonSpace.LIST_BOTTOM_DP.dp) // clear of the + button
+private val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = AddButtonSpace.LIST_BOTTOM_DP.dp) // nothing floats over the list
 
 @Composable
 fun EmptyMessage(text: String) {
@@ -96,7 +96,7 @@ fun PantryScreen(
             else if (showBackupReminder && query.isEmpty()) BackupReminderCard(onBackUp, onDismissReminder)
         }
         if (entries.isEmpty()) {
-            EmptyMessage("Your pantry is empty.\nTap the + button to put something in.")
+            EmptyMessage("Your pantry is empty.\nTap + at the top to put something in.")
             return@Column
         }
         // Query already sorts by category, then name; groupBy keeps that order.

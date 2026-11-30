@@ -349,7 +349,7 @@ fun RoomScreen(
                     onPutAway = {
                         skip.actionStarted(motion = !reduced, doorsMove = doorZones.any { it.stored !in open })
                         open = doorZones.map { it.stored }; onPutAway()
-                    }, onAdd = onAdd,
+                    }, onAdd = onAdd, showAdd = fullScreen, // otherwise the + is in the top bar
                     onReset = { confirmReset = true }, onHelp = { showHelp = true },
                 )
             }.map { it.measure(Constraints(maxWidth = w)) }
@@ -1017,15 +1017,15 @@ private fun FullScreenButton(fullScreen: Boolean, onClick: () -> Unit, modifier:
 }
 
 /**
- * "Put away", the round + (add) and the more-options button (Reset room) at real size, under the bag (the
- * list's floating button is hidden in room mode). Wraps onto another row when they don't fit ([packRows]).
+ * "Put away", the round + (add, only in full screen: otherwise it is in the top bar) and the more-options
+ * button (Reset room) at real size, under the bag. Wraps onto another row when they don't fit ([packRows]).
  */
 @Composable
-private fun RoomBar(onPutAway: () -> Unit, onAdd: () -> Unit, onReset: () -> Unit, onHelp: () -> Unit, modifier: Modifier = Modifier) {
+private fun RoomBar(onPutAway: () -> Unit, onAdd: () -> Unit, showAdd: Boolean, onReset: () -> Unit, onHelp: () -> Unit, modifier: Modifier = Modifier) {
     Layout(
         content = {
             Pill("Put away", dark = false, onPutAway)
-            RoundAdd(onAdd)
+            if (showAdd) RoundAdd(onAdd)
             MoreMenu(onReset, onHelp)
         },
         modifier = modifier,
@@ -1066,7 +1066,7 @@ private fun MoreMenu(onReset: () -> Unit, onHelp: () -> Unit) {
     }
 }
 
-/** Add: a 48 dp round button in the dark pill's colours, a line plus, read as "Add item". Fixed size: never grows with font. */
+/** Add (full screen only): a 48 dp round button in the dark pill's colours, a line plus, read as "Add items". Fixed size: never grows with font. */
 @Composable
 private fun RoundAdd(onClick: () -> Unit) {
     Box(

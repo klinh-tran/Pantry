@@ -162,12 +162,23 @@ fun App(container: AppContainer) {
         Scaffold(
             topBar = {
                 if (!immersive) TopAppBar(
-                    title = { Text(if (showSettings && showBin) "Recently deleted" else if (showSettings) "Settings" else tabs[tab].second) },
+                    // One line: shrinks to fit beside the mascot, + and gear (large font, narrow screens); those keep their size.
+                    title = {
+                        Text(
+                            if (showSettings && showBin) "Recently deleted" else if (showSettings) "Settings" else tabs[tab].second,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                                minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.titleLarge.fontSize,
+                            ),
+                        )
+                    },
                     navigationIcon = {
                         if (showSettings) TextButton(onClick = { closeSettingsPage() }) { Text("‹ Back") }
                         else Box(Modifier.padding(start = 8.dp).size(52.dp)) { Mascot(theme, mood, 52.dp) }
                     },
                     actions = {
+                        // The round + (Add items) on the Pantry and Eat soon tabs, before the gear: reached early by TalkBack.
+                        if (!showSettings && tab != 2) app.mypantry.fridge.ui.AddButton(onClick = startAdding)
                         if (!showSettings) {
                             // 48 dp tap target; TalkBack reads "Settings" (the icon's own label).
                             androidx.compose.material3.IconButton(onClick = { showSettings = true }, modifier = Modifier.size(48.dp)) {
@@ -188,9 +199,6 @@ fun App(container: AppContainer) {
                         )
                     }
                 }
-            },
-            floatingActionButton = {
-                if (!showSettings && tab != 2 && !roomMode) app.mypantry.fridge.ui.AddButton(onClick = startAdding)
             },
             snackbarHost = { undo?.let { u -> UndoBar(u, motion, onUndo = { vm.undo(u.id) }, onHide = { vm.hideUndo(u.id) }, onHold = { vm.holdUndo(u.id) }, onRelease = { vm.releaseUndo(u.id) }) } },
         ) { padding ->
