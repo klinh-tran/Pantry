@@ -43,10 +43,13 @@ class UseByTest {
         // today = Fri 27 Nov 2026. Suggested or typed, before or after saving: days always read as an estimate.
         assertEquals("Estimated, around Tue 1 Dec", UseByEdit(4, null).dateLine(today))
         assertEquals("Estimated, around Tue 1 Dec", UseByEdit.of(today, 4, null).dateLine(today)) // the saved item reopened
-        assertEquals("Estimated, around Tue 1 Dec", UseByEdit.of(today, null, LocalDate(2026, 12, 1)).dateLine(today))
-        assertEquals("Dated Wed 25 Nov (before it was added)", UseByEdit.of(today, null, LocalDate(2026, 11, 25)).dateLine(today))
+        // A typed date is the printed one.
+        assertEquals("Use by Tue 1 Dec 2026", UseByEdit.of(today, null, LocalDate(2026, 12, 1)).dateLine(today))
+        assertEquals("Use by Wed 25 Nov 2026", UseByEdit.of(today, null, LocalDate(2026, 11, 25)).dateLine(today))
         assertEquals("No use-by date", UseByEdit(null, null).dateLine(today))
         for (d in -3L..40L) assertFalse("Use by" in UseByEdit(d.coerceAtLeast(0), null).dateLine(today))
         assertEquals("Past its date", app.mypantry.fridge.ui.useByLabel(-1))
+        assertEquals("Past use-by", app.mypantry.fridge.ui.useByLabel(-1, typed = true))
+        assertEquals("Tomorrow", app.mypantry.fridge.ui.useByLabel(1, typed = true))
     }
 }

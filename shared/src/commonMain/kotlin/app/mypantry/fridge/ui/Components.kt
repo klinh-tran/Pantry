@@ -91,17 +91,17 @@ fun ItemImage(
     }
 }
 
-fun useByLabel(daysLeft: Int?): String? = when {
+fun useByLabel(daysLeft: Int?, typed: Boolean = false): String? = when {
     daysLeft == null -> null
-    daysLeft < 0 -> "Past its date" // the date is an estimate, so never "use-by"
+    daysLeft < 0 -> if (typed) "Past use-by" else "Past its date" // only a typed (printed) date says "use-by"
     daysLeft == 0 -> "Use today"
     daysLeft == 1 -> "Tomorrow"
     else -> "$daysLeft days"
 }
 
 @Composable
-fun UseByChip(daysLeft: Int?) {
-    val label = useByLabel(daysLeft) ?: return
+fun UseByChip(daysLeft: Int?, typed: Boolean = false) {
+    val label = useByLabel(daysLeft, typed) ?: return
     val cs = MaterialTheme.colorScheme
     val (bg, fg) = when {
         daysLeft!! <= 1 -> cs.errorContainer to cs.onErrorContainer
@@ -179,7 +179,7 @@ fun ItemCard(entry: PantryEntry, today: LocalDate, onClick: () -> Unit, onDelta:
                         Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = lines, overflow = TextOverflow.Ellipsis)
                     }
-                    UseByChip(entry.stock.daysLeft(today))
+                    UseByChip(entry.stock.daysLeft(today), typed = entry.stock.useByDate != null)
                 }
                 if (!large) stepper()
             }

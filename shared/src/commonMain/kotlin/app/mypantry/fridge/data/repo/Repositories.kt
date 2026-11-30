@@ -181,6 +181,8 @@ data class NewStock(
     val aliasRaw: String? = null,
     /** Show the user's photo instead of the Open Food Facts image (only matters when there are both). */
     val showOwnPhoto: Boolean = false,
+    /** A use-by date the user typed (then [useByDays] is null). */
+    val useByDate: LocalDate? = null,
 )
 
 /** Typed, scanned and restored text: no control or bidi characters, trimmed. */
@@ -195,6 +197,13 @@ private fun requireProduct(name: String, brand: String, variant: String, barcode
     require(listOf(name, brand, variant).all { it.trim().length <= FieldLimits.TEXT }) { "Name, brand and flavour must be ${FieldLimits.TEXT} characters or fewer" }
     require((barcode?.length ?: 0) <= FieldLimits.BARCODE) { "Barcode too long" }
 }
+
+/**
+ * A quantity the user set: at most [app.mypantry.fridge.domain.MAX_QTY], except that a bigger one
+ * already stored ([before], from an old backup) may stay as it is or come down.
+ */
+private fun requireTypedQty(qty: Double, before: Double? = null) =
+    require(qty <= app.mypantry.fridge.domain.MAX_QTY || (before != null && qty <= before)) { "Quantity must be 999 or fewer" }
 
 private fun requireStock(qty: Double, useByDays: Long?, unit: String? = null, note: String = "") {
     require(qty.isFinite() && qty >= 0) { "Quantity must not be negative" }
@@ -222,10 +231,13 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         productId: Long, addedOn: LocalDate, qty: Double = 1.0, unit: String? = null,
         useByDays: Long? = null, useByDate: LocalDate? = null,
         userPhotoPath: String? = null, note: String = "", showOwnPhoto: Boolean = false,
+        /** Set by the user (not restored from a backup): the quantity is at most 999. */
+        typed: Boolean = false,
     ): Long {
         val u = unit?.let(::tidy)?.ifEmpty { null }
         val n = SafeText.multiline(note)
         requireStock(qty, useByDays, u, n)
+        if (typed) requireTypedQty(qty)
         return db.transactionWithResult {
             q.insert(productId, qty, u, addedOn, useByDays, useByDate, userPhotoPath, n, showOwnPhoto)
             db.productQueries.lastInsertRowId().executeAsOne()
@@ -236,6 +248,7 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         val u = s.unit?.let(::tidy)?.ifEmpty { null }
         val n = SafeText.multiline(s.note)
         requireStock(s.qty, s.useByDays, u, n)
+        requireTypedQty(s.qty, before = q.selectById(s.id).executeAsOneOrNull()?.qty) // an old big value may stay
         q.update(s.productId, s.qty, u, s.useByDays, s.useByDate, s.userPhotoPath, n, s.showOwnPhoto, s.id)
     }
 
@@ -305,6 +318,7 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
             requireProduct(tidy(it.name), tidy(it.brand), tidy(it.variant), it.barcode, it.imageUrl)
             require(it.qty > 0) { "Quantity must be more than 0" }
             requireStock(it.qty, it.useByDays)
+            requireTypedQty(it.qty)
         }
         return db.transactionWithResult {
             lines.map {
@@ -312,7 +326,7 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
                 products.setBarcode(pid, it.barcode, strict = false, replace = false)
                 products.fillImage(pid, it.imageUrl)
                 it.aliasRaw?.takeIf { r -> r.isNotBlank() }?.let { r -> products.learnAlias(r.take(FieldLimits.TEXT), pid) }
-                add(pid, today, qty = it.qty, useByDays = it.useByDays, userPhotoPath = it.photoPath, showOwnPhoto = it.showOwnPhoto)
+                add(pid, today, qty = it.qty, useByDays = it.useByDays, useByDate = it.useByDate, userPhotoPath = it.photoPath, showOwnPhoto = it.showOwnPhoto)
             }
         }
     }
