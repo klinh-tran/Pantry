@@ -13,7 +13,7 @@ class PhotoFillTest {
         val f = ItemForm(photoPath = "/photos/a.jpg", barcode = "8801073142336").withPhotoSuggestion(sample)
         assertEquals("Tangle pasta", f.name)
         assertEquals("Samyang", f.brand)
-        assertEquals("Creamy bulgogi · 105 g", f.variant)
+        assertEquals("Creamy bulgogi", f.variant)
         assertEquals(setOf(SUGGESTED_NAME, SUGGESTED_BRAND, SUGGESTED_VARIANT), f.suggested)
         assertEquals("8801073142336", f.barcode) // a scanned barcode stays with the line
         assertEquals("/photos/a.jpg", f.photoPath)

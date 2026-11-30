@@ -22,7 +22,8 @@ class MlKitTextReader(private val context: Context) : TextReader {
 
     /** ML Kit's lines (inside its blocks) with their corner points, for reading receipts by row. */
     override suspend fun readLayout(photoPath: String): TextLayout? {
-        val result = recognise(photoPath) ?: return null
+        var size = 0 to 0
+        val result = recognise(photoPath) { w, h -> size = w to h } ?: return null
         val text = result.text.trim()
         if (text.isEmpty()) return null
         val pieces = result.textBlocks.flatMapIndexed { b, block ->
@@ -32,18 +33,20 @@ class MlKitTextReader(private val context: Context) : TextReader {
                         listOf(Pt(r.left.toFloat(), r.top.toFloat()), Pt(r.right.toFloat(), r.top.toFloat()), Pt(r.right.toFloat(), r.bottom.toFloat()), Pt(r.left.toFloat(), r.bottom.toFloat()))
                     }
                     ?: return@mapIndexedNotNull null
-                TextPiece(line.text, corners, block = b, line = l, angle = line.angle)
+                TextPiece(line.text, corners, block = b, line = l, angle = line.angle, confidence = line.confidence)
             }
         }
-        return TextLayout(text, pieces)
+        return TextLayout(text, pieces, size.first, size.second)
     }
 
-    private suspend fun recognise(photoPath: String): Text? {
+    private suspend fun recognise(photoPath: String, onSize: (Int, Int) -> Unit = { _, _ -> }): Text? {
         val file = File(photoPath)
         if (!file.isFile) return null
         return try {
             // fromFilePath decodes the photo and applies its EXIF rotation, so positions are for the upright photo.
             val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, Uri.fromFile(file)) }
+            // Positions are for the upright photo: swap the sides when ML Kit rotates it.
+            if (image.rotationDegrees % 180 == 0) onSize(image.width, image.height) else onSize(image.height, image.width)
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try {
                 suspendCancellableCoroutine { cont ->

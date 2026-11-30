@@ -173,6 +173,25 @@ class ProductRepo(private val db: PantryDatabase) {
         update(p.copy(barcode = code))
     }
 
+    /**
+     * A scanned [barcode] saved on [pid]. When another product holds it, the user corrected the
+     * scanned line ("Not this product?", or a typed name): the barcode moves to [pid] (taken off the
+     * other one, replacing any barcode [pid] had), so the next scan finds what they saved. Otherwise
+     * the usual rule: set only when [pid] has no barcode yet. One transaction; the unique rule holds.
+     */
+    fun claimBarcode(pid: Long, barcode: String?) = db.transaction {
+        val code = barcode?.trim()?.ifEmpty { null } ?: return@transaction
+        val p = byId(pid) ?: return@transaction
+        if (p.barcode == code) return@transaction
+        val owner = byBarcode(code)
+        if (owner == null) {
+            if (p.barcode == null) update(p.copy(barcode = code))
+            return@transaction
+        }
+        update(owner.copy(barcode = null))
+        update(p.copy(barcode = code))
+    }
+
     /** Fills in the official image when the product has none (images only from Open Food Facts). */
     fun fillImage(pid: Long, imageUrl: String?) {
         if (imageUrl == null || !ImageLinks.isAllowed(imageUrl)) return
@@ -194,7 +213,7 @@ class ProductRepo(private val db: PantryDatabase) {
 data class NewStock(
     val name: String, val categoryId: Long, val brand: String = "", val variant: String = "",
     val qty: Double = 1.0, val useByDays: Long? = null, val photoPath: String? = null,
-    /** From a scan: put on the product when it has none (never moved off another product). */
+    /** From a scan or typed: put on the product when it has none (moved off another product only with [claimBarcode]). */
     val barcode: String? = null, val imageUrl: String? = null,
     /** ReceiptAlias key to learn for this line (a corrected receipt line), or null. */
     val aliasRaw: String? = null,
@@ -202,6 +221,11 @@ data class NewStock(
     val showOwnPhoto: Boolean = false,
     /** A use-by date the user typed (then [useByDays] is null). */
     val useByDate: LocalDate? = null,
+    /**
+     * The line was scanned in this Add flow: the barcode goes to the product being saved, taken off
+     * any other product (the user's correction of a wrong record wins next time).
+     */
+    val claimBarcode: Boolean = false,
 )
 
 /** Typed, scanned and restored text: no control or bidi characters, trimmed. */
@@ -496,7 +520,7 @@ class StockRepo(private val db: PantryDatabase, private val ctx: CoroutineContex
         return db.transactionWithResult {
             lines.map {
                 val pid = products.findOrCreate(it.name, it.categoryId, it.brand, it.variant)
-                products.setBarcode(pid, it.barcode, strict = false, replace = false)
+                if (it.claimBarcode) products.claimBarcode(pid, it.barcode) else products.setBarcode(pid, it.barcode, strict = false, replace = false)
                 products.fillImage(pid, it.imageUrl)
                 it.aliasRaw?.takeIf { r -> r.isNotBlank() }?.let { r -> products.learnAlias(r.take(FieldLimits.TEXT), pid) }
                 add(pid, today, qty = it.qty, useByDays = it.useByDays, useByDate = it.useByDate, userPhotoPath = it.photoPath, showOwnPhoto = it.showOwnPhoto)

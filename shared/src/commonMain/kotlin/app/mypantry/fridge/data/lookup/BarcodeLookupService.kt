@@ -2,6 +2,7 @@ package app.mypantry.fridge.data.lookup
 
 import app.mypantry.fridge.db.PantryDatabase
 import app.mypantry.fridge.domain.ImageLinks
+import app.mypantry.fridge.domain.OffCheck
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -9,6 +10,19 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
+
+/** What a scan finds: your own saved product with that barcode, else what Open Food Facts says. */
+sealed interface BarcodeAnswer {
+    data class Mine(val product: app.mypantry.fridge.db.Product) : BarcodeAnswer
+    data class Off(val result: LookupResult) : BarcodeAnswer
+}
+
+/** Your own product always wins: Open Food Facts (or its cached answer) is asked only when you have none. */
+suspend fun answerBarcode(
+    code: String,
+    mine: suspend (String) -> app.mypantry.fridge.db.Product?,
+    off: suspend (String) -> LookupResult,
+): BarcodeAnswer = mine(code)?.let { BarcodeAnswer.Mine(it) } ?: BarcodeAnswer.Off(off(code))
 
 /** One HTTP GET. Throws when there's no connection or it times out. */
 fun interface OffFetcher {
@@ -40,7 +54,10 @@ class BarcodeLookupService(
     private val oneAtATime = Mutex()
 
     suspend fun lookup(barcode: String): LookupResult = oneAtATime.withLock {
-        cached(barcode)?.let { return@withLock it }
+        val old = cached(barcode)
+        // A product cached before language/country were kept is asked once more (for the check note);
+        // if that fails, the old answer is still used.
+        if (old != null && !(old is LookupResult.Found && old.product.facts == null)) return@withLock old
         val result = try {
             val reply = fetcher.get(OpenFoodFacts.url(barcode))
             OpenFoodFacts.parse(barcode, reply.status, reply.body)
@@ -49,6 +66,7 @@ class BarcodeLookupService(
         } catch (e: Exception) {
             LookupResult.Failed(barcode, offline = true) // no connection, DNS, timeout…
         }
+        if (result is LookupResult.Failed && old != null) return@withLock old
         keep(result)
         result
     }
@@ -60,8 +78,9 @@ class BarcodeLookupService(
             val age = today().toEpochDays() - row.fetchedOn
             return if (age in 0 until NOT_FOUND_RETRY_DAYS) LookupResult.NotFound(barcode) else null
         }
+        val (hint, facts) = OffCheck.splitFacts(row.categoryHint)
         return LookupResult.Found(
-            OffProduct(barcode, row.name, row.brand, row.variant, row.categoryHint, row.imageUrl?.takeIf(ImageLinks::isAllowed)),
+            OffProduct(barcode, row.name, row.brand, row.variant, hint, row.imageUrl?.takeIf(ImageLinks::isAllowed), facts),
         )
     }
 
@@ -69,7 +88,9 @@ class BarcodeLookupService(
         val day = today().toEpochDays()
         try {
             when (r) {
-                is LookupResult.Found -> with(r.product) { q.put(barcode, 1, name, brand, variant, categoryHint, imageUrl, day) }
+                is LookupResult.Found -> with(r.product) {
+                    q.put(barcode, 1, name, brand, variant, facts?.let { OffCheck.withFacts(categoryHint, it) } ?: categoryHint, imageUrl, day)
+                }
                 is LookupResult.NotFound -> q.put(r.barcode, 0, "", "", "", "", null, day)
                 is LookupResult.Failed -> Unit
             }

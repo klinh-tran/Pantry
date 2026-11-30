@@ -108,6 +108,10 @@ data class ItemForm(
     val useByTyped: String? = null,
     /** The typed date isn't a full, real date within 10 years: Save waits until it's fixed or cleared. */
     val useByTypedInvalid: Boolean = false,
+    /** Where a scanned line came from: [LOOKUP_NONE] (typed, receipt…), [LOOKUP_OFF] or [LOOKUP_MINE]. */
+    val lookupSource: Int = LOOKUP_NONE,
+    /** Open Food Facts "check the name" note for a scanned line (apart from the receipt "Check this"), or null. */
+    val lookupNote: String? = null,
 ) {
     val canSave get() = name.isNotBlank() && categoryId != null && !useByTypedInvalid
     /**
@@ -131,7 +135,7 @@ val ItemFormSaver: Saver<ItemForm, List<Any?>> = Saver(
             it.stockId, it.productId, it.name, it.brand, it.variant, it.categoryId, it.qty, it.useByDays, it.photoPath, it.imageUrl, it.emoji,
             it.categoryGuessed, it.addedOn?.toEpochDays(), it.useByDate?.toEpochDays(), it.barcode,
             it.suggested.sorted().joinToString(","), it.receiptRaw, it.receiptGuess, it.receiptNote, it.categoryHint, it.showOwnPhoto,
-            it.useByAsDate, it.useByTyped, it.useByTypedInvalid,
+            it.useByAsDate, it.useByTyped, it.useByTypedInvalid, it.lookupSource, it.lookupNote,
         )
     },
     restore = {
@@ -145,6 +149,7 @@ val ItemFormSaver: Saver<ItemForm, List<Any?>> = Saver(
             (it.getOrNull(15) as String?)?.split(',')?.filter { s -> s.isNotEmpty() }?.toSet() ?: emptySet(),
             it.getOrNull(16) as String?, it.getOrNull(17) as String?, it.getOrNull(18) as Int? ?: RECEIPT_PLAIN, it.getOrNull(19) as String?, it.getOrNull(20) as Boolean? ?: false,
             it.getOrNull(21) as Boolean? ?: false, it.getOrNull(22) as String?, it.getOrNull(23) as Boolean? ?: false,
+            it.getOrNull(24) as Int? ?: LOOKUP_NONE, it.getOrNull(25) as String?,
         )
     },
 )
@@ -174,6 +179,11 @@ fun PantryEntry.toForm(): ItemForm {
         showOwnPhoto = stock.showOwnPhoto,
     )
 }
+
+/** [ItemForm.lookupSource]: not scanned, found on Open Food Facts, or your own saved product. */
+const val LOOKUP_NONE = 0
+const val LOOKUP_OFF = 1
+const val LOOKUP_MINE = 2
 
 const val SUGGESTED_NAME = "name"
 const val SUGGESTED_BRAND = "brand"
@@ -782,15 +792,17 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
             try {
                 val r = c.stock.tryAddAll(
                     ok.map {
-                        NewStock(it.name, it.categoryId!!, it.brand, it.variant, it.qty, it.useBy.days, it.photoPath, it.barcode, it.imageUrl, it.aliasToLearn(), it.showOwnPhoto, useByDate = it.useBy.date)
+                        NewStock(it.name, it.categoryId!!, it.brand, it.variant, it.qty, it.useBy.days, it.photoPath, it.barcode, it.imageUrl, it.aliasToLearn(), it.showOwnPhoto, useByDate = it.useBy.date,
+                            claimBarcode = it.lookupSource != LOOKUP_NONE)
                     },
                     today(), c.products,
                 )
                 if (r is SaveResult.Saved) {
                     noteChanges(r.count)
+                    val added = if (r.count == 1) "Added 1 item. Tap it to change the use-by." else "Added ${r.count} items. Tap one to change the use-by."
                     _cheer.value = Cheer(
                         ++cheerSeq,
-                        if (r.count == 1) "Added 1 item. Tap it to change the use-by." else "Added ${r.count} items. Tap one to change the use-by.",
+                        skippedLinesText(lines.size - ok.size, done = true)?.let { "$added $it" } ?: added,
                         held = true,
                     )
                 }
@@ -1077,17 +1089,22 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
         }
         _lookup.value = LookupUi.Looking(code)
         lookupJob = viewModelScope.launch {
-            val mine = kotlinx.coroutines.withContext(writer) { runCatching { c.products.byBarcode(code) }.getOrNull() }
+            val answer = app.mypantry.fridge.data.lookup.answerBarcode(
+                code,
+                mine = { k -> kotlinx.coroutines.withContext(writer) { runCatching { c.products.byBarcode(k) }.getOrNull() } },
+                off = { k -> kotlinx.coroutines.withContext(Dispatchers.IO) { c.lookup.lookup(k) } },
+            )
+            val mine = (answer as? app.mypantry.fridge.data.lookup.BarcodeAnswer.Mine)?.product
             val ui = if (mine != null) {
                 LookupUi.Ready(
                     ++lookupSeq,
-                    ItemForm(name = mine.name, brand = mine.brand, variant = mine.variant, categoryId = mine.categoryId, imageUrl = mine.officialImageUrl, barcode = code),
+                    ItemForm(name = mine.name, brand = mine.brand, variant = mine.variant, categoryId = mine.categoryId, imageUrl = mine.officialImageUrl, barcode = code, lookupSource = LOOKUP_MINE),
                     found = true, message = null, categoryName = null,
                 )
-            } else when (val r = kotlinx.coroutines.withContext(Dispatchers.IO) { c.lookup.lookup(code) }) {
+            } else when (val r = (answer as app.mypantry.fridge.data.lookup.BarcodeAnswer.Off).result) {
                 is LookupResult.Found -> with(r.product) {
                     LookupUi.Ready(
-                        ++lookupSeq, ItemForm(name = name, brand = brand, variant = variant, imageUrl = imageUrl, barcode = code),
+                        ++lookupSeq, ItemForm(name = name, brand = brand, variant = variant, imageUrl = imageUrl, barcode = code, lookupSource = LOOKUP_OFF, lookupNote = note),
                         found = true, message = null, categoryName = suggestCategory(name) ?: suggestCategory(categoryHint),
                     )
                 }
@@ -1110,7 +1127,8 @@ class PantryViewModel(private val c: AppContainer) : ViewModel() {
     fun consumeLookup(id: Long) { if ((_lookup.value as? LookupUi.Ready)?.id == id) _lookup.value = LookupUi.Idle }
 
     /** Words on a photo, read on the device (off the main thread). Null when there are none. */
-    suspend fun readPhotoText(path: String): String? = kotlinx.coroutines.withContext(Dispatchers.Default) { c.textReader.read(path) }
+    suspend fun readPhotoText(path: String): app.mypantry.fridge.domain.TextLayout? =
+        kotlinx.coroutines.withContext(Dispatchers.Default) { c.textReader.readLayout(path) }
 
     // ---------- Receipts ----------
 

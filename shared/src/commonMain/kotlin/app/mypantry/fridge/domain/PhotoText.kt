@@ -51,24 +51,24 @@ internal val productTypes = listOf(
 )
 
 /** Taste words: part of a flavour, never the product-line name. */
-private val tasteWords = setOf(
+internal val tasteWords = setOf(
     "creamy", "spicy", "hot", "extra", "mild", "medium", "sweet", "sour", "salty", "smoky", "smoked", "cheesy", "original",
     "classic", "rich", "light", "lightly", "salted", "roast", "roasted", "chilli", "chili", "garlic", "fiery", "double",
     "triple", "black", "red", "green", "honey", "sesame", "soy", "sweet", "tangy", "zesty", "super", "nuclear", "carbo",
 )
 
-private val flavourWords = setOf("flavour", "flavor", "flavoured", "flavored")
+internal val flavourWords = setOf("flavour", "flavor", "flavoured", "flavored")
 
 /** Words that never belong in a suggested name or flavour. */
-private val filler = setOf("with", "and", "&", "in", "of", "the", "a", "new", "halal", "vegan", "vegetarian", "instant", "cup", "bowl", "pack")
+internal val filler = setOf("with", "and", "&", "in", "of", "the", "a", "new", "halal", "vegan", "vegetarian", "instant", "cup", "bowl", "pack")
 
-private val packSize = Regex(
+internal val packSize = Regex(
     """(?:(\d{1,2})\s?[x×]\s?)?(\d{1,4}(?:[.,]\d{1,3})?)\s?(kg|g|ml|cl|l|litres?|liters?)(?![a-z])""",
     RegexOption.IGNORE_CASE,
 )
 
 /** Lower case, accents off, apostrophes dropped, other punctuation as spaces ("&" kept as a word). */
-private fun normalise(s: String): String = buildString {
+internal fun normalise(s: String): String = buildString {
     for (ch in s.lowercase()) {
         append(
             when (ch) {
@@ -81,15 +81,15 @@ private fun normalise(s: String): String = buildString {
     }
 }
 
-private fun words(s: String): List<String> = normalise(s).split(' ').filter { it.isNotEmpty() }
+internal fun words(s: String): List<String> = normalise(s).split(' ').filter { it.isNotEmpty() }
 
-private fun indexOfPhrase(tokens: List<String>, phrase: List<String>, from: Int = 0): Int {
+internal fun indexOfPhrase(tokens: List<String>, phrase: List<String>, from: Int = 0): Int {
     if (phrase.isEmpty()) return -1
     for (i in from..tokens.size - phrase.size) if (phrase.indices.all { tokens[i + it] == phrase[it] }) return i
     return -1
 }
 
-private fun String.capFirst() = replaceFirstChar { it.uppercase() }
+internal fun String.capFirst() = replaceFirstChar { it.uppercase() }
 
 /**
  * Suggests name, brand and flavour from the text read off a pack (any case, any line breaks).
@@ -97,9 +97,12 @@ private fun String.capFirst() = replaceFirstChar { it.uppercase() }
  * the user edits and confirms everything.
  *
  * "samyang tangle creamy bulgogi flavour pasta … 105 g" gives brand Samyang, name "Tangle pasta",
- * flavour "Creamy bulgogi · 105 g".
+ * flavour "Creamy bulgogi" (sizes are left out). Used when the reader gives no positions; with
+ * positions, [PackText.suggest] reads the pack by layout.
  */
-fun suggestFromPhotoText(text: String): PhotoSuggestion? {
+fun suggestFromPhotoText(raw: String): PhotoSuggestion? {
+    // Awards, claims, origin, addresses, storage and nutrition lines never give a name or flavour.
+    val text = raw.lines().mapNotNull(PackText::usableLine).joinToString(" \n ")
     val tokens = words(text)
     if (tokens.isEmpty()) return null
 
@@ -150,12 +153,8 @@ fun suggestFromPhotoText(text: String): PhotoSuggestion? {
     }
 
     val name = listOf(line, type).filter { it.isNotEmpty() }.joinToString(" ").capFirst()
-    val size = packSize.find(text)?.let { m ->
-        val (count, amount, unit) = m.destructured
-        val u = when (unit.lowercase()) { "litre", "litres", "liter", "liters" -> "l"; else -> unit.lowercase() }
-        (if (count.isNotEmpty()) "$count x " else "") + "${amount.replace(',', '.')} $u"
-    } ?: ""
-    val variant = listOf(flavour.capFirst(), size).filter { it.isNotEmpty() }.joinToString(" · ")
+    // Sizes and weights ("250 g") never go into the flavour: there's no size field, so they're left out.
+    val variant = flavour.capFirst()
 
     if (name.isEmpty() && brand.isEmpty() && variant.isEmpty()) return null
     return PhotoSuggestion(
