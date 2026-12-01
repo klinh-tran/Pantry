@@ -194,7 +194,7 @@ object PackText {
 
         var best = scored.firstOrNull()?.takeIf { it.score >= MIN_SCORE }
         // Close call: the one that names a food or product wins.
-        scored.getOrNull(1)?.let { second -> if (best != null && !best!!.foodish && second.foodish && best!!.score - second.score < 0.08) best = second }
+        scored.getOrNull(1)?.let { second -> if (best != null && !best.foodish && second.foodish && best.score - second.score < 0.08) best = second }
 
         var name = best?.text.orEmpty()
         var flavour = ""
@@ -207,7 +207,7 @@ object PackText {
         }
         // Else a smaller line just below the name with flavour or taste words.
         if (flavour.isEmpty() && best != null) {
-            val g = best!!.g
+            val g = best.g
             scored.map { it.g }.filter { it !== g && it.top >= g.bottom - g.h * 0.2 && it.top - g.bottom < 2 * g.h && it.h < g.h }
                 .minByOrNull { it.top }
                 ?.let { under ->
