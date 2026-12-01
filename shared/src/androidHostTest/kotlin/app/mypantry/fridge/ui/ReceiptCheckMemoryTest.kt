@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
  */
 class ReceiptCheckMemoryTest {
     private val page = ReceiptPage(
-        listOf(ReceiptItem("Fresh Cut Chervil", qty = 4.0, amount = 1.44), ReceiptItem("Radishes", qty = 2.0, amount = 1.58)),
+        listOf(ReceiptItem("Fresh Cut Florrin", qty = 4.0, amount = 1.44), ReceiptItem("Quibberroots", qty = 2.0, amount = 1.58)),
         total = 3.02, count = 6,
     )
 
