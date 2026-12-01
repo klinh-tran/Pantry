@@ -11,10 +11,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+private val lenientJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
 /** The Vietnamese dish list, the staples matcher and the ideas built from them. Made-up pantries only. */
 class VietnameseIdeasTest {
     private val book: DishBook = DishBooks.parse(File("src/commonMain/composeResources/files/dishes.json").readText())
-    private val raw: DishBook = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private val raw: DishBook = lenientJson
         .decodeFromString(DishBook.serializer(), File("src/commonMain/composeResources/files/dishes.json").readText())
     private val m = StapleMatcher(book.staples)
     private val today = LocalDate(2026, 11, 30)

@@ -26,15 +26,15 @@ class CheckoutScreenTest {
 
     /** Photo 1: the list zoomed in (tilted 1–2.5°), with two stray side-panel pieces ("Sc", "V"). */
     private val zoomed = layout(listOf(
-        p(0, 0, 2.4981937f, intArrayOf(136, 76, 939, 111, 935, 193, 132, 158), "8 Seeded Mini Bagels"),
+        p(0, 0, 2.4981937f, intArrayOf(136, 76, 939, 111, 935, 193, 132, 158), "8 Dappled Moon Buns"),
         p(1, 0, 0.78915024f, intArrayOf(150, 211, 426, 214, 424, 289, 148, 286), "1x £0.89"),
-        p(2, 0, 2.6083696f, intArrayOf(137, 396, 931, 432, 927, 516, 133, 480), "8 Seeded Mini Bagels"),
+        p(2, 0, 2.6083696f, intArrayOf(137, 396, 931, 432, 927, 516, 133, 480), "8 Dappled Moon Buns"),
         p(2, 1, 0.97414243f, intArrayOf(158, 527, 422, 531, 420, 608, 156, 604), "1x £0.89"),
         p(3, 0, 1.8105942f, intArrayOf(175, 715, 1081, 743, 1078, 820, 172, 792), "Snack Peppers 0071352l"),
         p(4, 0, 1.3122202f, intArrayOf(151, 838, 389, 843, 387, 919, 149, 914), "1x £1.29"),
         p(5, 0, 1.5273454f, intArrayOf(138, 1023, 986, 1045, 984, 1108, 136, 1086), "Snack Peppers 0071352"),
         p(6, 0, 0.62317884f, intArrayOf(151, 1143, 385, 1145, 384, 1220, 150, 1218), "1x £1.29"),
-        p(7, 0, 2.0844896f, intArrayOf(136, 1321, 810, 1345, 807, 1418, 133, 1394), "Beef Strips 5% 400g"),
+        p(7, 0, 2.0844896f, intArrayOf(136, 1321, 810, 1345, 807, 1418, 133, 1394), "Plover Ribbons 5% 400g"),
         p(8, 0, 0.5728259f, intArrayOf(146, 1442, 418, 1444, 417, 1518, 145, 1516), "1x £2.49"),
         p(9, 0, 1.4256272f, intArrayOf(138, 1618, 867, 1636, 865, 1700, 136, 1682), "Fresh Cut Chervil 0073046"),
         p(10, 0, 0.6670294f, intArrayOf(131, 1735, 416, 1738, 415, 1799, 130, 1796), "1x fO 36"),
@@ -61,9 +61,9 @@ class CheckoutScreenTest {
         p(6, 1, 0.0f, intArrayOf(463, 1779, 725, 1779, 725, 1850, 463, 1850), "1x £0.36"),
         p(7, 0, 0.0f, intArrayOf(473, 1951, 1179, 1951, 1179, 2021, 473, 2021), "Fresh Cut Chervil 0073046"),
         p(7, 1, 0.0f, intArrayOf(485, 2054, 732, 2054, 732, 2124, 485, 2124), "1x £0.36"),
-        p(8, 0, 0.0f, intArrayOf(477, 2236, 1075, 2236, 1075, 2294, 477, 2294), "Radishes 0074417"),
+        p(8, 0, 0.0f, intArrayOf(477, 2236, 1075, 2236, 1075, 2294, 477, 2294), "Quibberroots 0074417"),
         p(9, 0, 0.0f, intArrayOf(496, 2341, 750, 2341, 750, 2406, 496, 2406), "1x £0.79"),
-        p(10, 0, -0.5118642f, intArrayOf(485, 2508, 1071, 2502, 1071, 2559, 485, 2565), "Radishes 0074417"),
+        p(10, 0, -0.5118642f, intArrayOf(485, 2508, 1071, 2502, 1071, 2559, 485, 2565), "Quibberroots 0074417"),
         p(11, 0, 0.0f, intArrayOf(499, 2610, 753, 2610, 753, 2675, 499, 2675), "1x £0.79"),
         p(12, 0, 3.1714506f, intArrayOf(1223, 592, 1396, 601, 1392, 662, 1219, 653), "Min 40g"),
         p(12, 1, 0.87149423f, intArrayOf(1225, 668, 1399, 670, 1398, 732, 1224, 730), "e 2/5g"),
@@ -93,15 +93,15 @@ class CheckoutScreenTest {
         assertTrue(r.screen)
         assertEquals(
             listOf(
-                "8 Seeded Mini Bagels £0.89", "1x £0.89", "8 Seeded Mini Bagels £0.89", "1x £0.89",
+                "8 Dappled Moon Buns £0.89", "1x £0.89", "8 Dappled Moon Buns £0.89", "1x £0.89",
                 "Snack Peppers 0071352l £1.29", "1x £1.29", "Snack Peppers 0071352 £1.29", "1x £1.29",
-                "Beef Strips 5% 400g £2.49", "1x £2.49", "Fresh Cut Chervil 0073046 £0.36", "1x £0.36",
+                "Plover Ribbons 5% 400g £2.49", "1x £2.49", "Fresh Cut Chervil 0073046 £0.36", "1x £0.36",
             ),
             r.rows, // "Sc" and "V" (right of the price column) left out; "E1.29" and "fO 36" mended
         )
         assertNull(r.total)
         assertEquals(
-            listOf("8 Seeded Mini Bagels" to 2.0, "Snack Peppers" to 2.0, "Beef Strips 5% 400g" to 1.0, "Fresh Cut Chervil" to 1.0),
+            listOf("8 Dappled Moon Buns" to 2.0, "Snack Peppers" to 2.0, "Plover Ribbons 5% 400g" to 1.0, "Fresh Cut Chervil" to 1.0),
             ReceiptText.mergePages(listOf(ReceiptText.readPage(zoomed))).items.map { it.raw to it.qty },
         )
     }
@@ -113,7 +113,7 @@ class CheckoutScreenTest {
             listOf(
                 "Fresh Cut ChervU OUS3046 £0.36", "1x £0.36", "Fresh Cut Chervil 0073046 £0.36", "1x £0.36",
                 "Fresh Cut Chervil 0073046 £0.36", "1x £0.36", "Fresh Cut Chervil 0073046 £0.36", "1x £0.36",
-                "Radishes 0074417 £0.79", "1x £0.79", "Radishes 0074417 £0.79", "1x £0.79",
+                "Quibberroots 0074417 £0.79", "1x £0.79", "Quibberroots 0074417 £0.79", "1x £0.79",
             ),
             r.rows, // no scale readout, heading, side panel, loyalty badge, total or Pay
         )
@@ -127,8 +127,8 @@ class CheckoutScreenTest {
         val page = ReceiptText.mergePages(listOf(ReceiptText.readPage(zoomed), ReceiptText.readPage(fullScreen())))
         assertEquals(
             listOf(
-                "8 Seeded Mini Bagels" to 2.0, "Snack Peppers" to 2.0, "Beef Strips 5% 400g" to 1.0,
-                "Fresh Cut Chervil" to 4.0, "Radishes" to 2.0,
+                "8 Dappled Moon Buns" to 2.0, "Snack Peppers" to 2.0, "Plover Ribbons 5% 400g" to 1.0,
+                "Fresh Cut Chervil" to 4.0, "Quibberroots" to 2.0,
             ),
             page.items.map { it.raw to it.qty }, // the garbled top row of photo 2 is photo 1's last row, counted once
         )
@@ -152,12 +152,12 @@ class CheckoutScreenTest {
 
     @Test fun bannerFollowsTheEditedLines() {
         val page = ReceiptText.mergePages(listOf(ReceiptText.readPage(zoomed), ReceiptText.readPage(fullScreen())))
-        val lines = forms(page).filter { it.receiptRaw != "Radishes" } // removed on Review
+        val lines = forms(page).filter { it.receiptRaw != "Quibberroots" } // removed on Review
         assertEquals(
             "Lines add up to £8.29 but the total is £9.87. A line may be missing, doubled or misread. 9 items found but the screen shows 11.",
             receiptBanner(lines, receiptCheckOf(page)),
         )
-        val more = forms(page).map { if (it.receiptRaw == "Radishes") it.copy(qty = 3.0) else it }
+        val more = forms(page).map { if (it.receiptRaw == "Quibberroots") it.copy(qty = 3.0) else it }
         assertTrue(receiptBanner(more, receiptCheckOf(page))!!.startsWith("Lines add up to £10.66 but the total is £9.87."))
     }
 
