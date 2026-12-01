@@ -23,7 +23,7 @@ object ReceiptShops {
     val all: List<ShopQuirks> = listOf(
         ShopQuirks(
             "Lidl", headerWords = listOf("lidl"),
-            // Lidl prints an item code after the name ("Snack Peppers 007135 x £1.29 2.58 A"): the generic code rule removes it.
+            // Lidl prints an item code after the name ("Tinkle Pods 006952 x £1.29 2.58 A"): the generic code rule removes it.
             discountPhrases = listOf("lidl plus", "plus discount", "plus saving", "price cut", "coupon"),
             ignorePhrases = listOf("lidl plus", "lidl co uk", "trns no", "trans no", "sales", "amount"),
         ),

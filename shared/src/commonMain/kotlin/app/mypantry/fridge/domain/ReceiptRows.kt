@@ -39,7 +39,7 @@ data class TextLayout(
  * Rebuilds a receipt's printed rows from where the pieces are. ML Kit reads a receipt in blocks,
  * often one per column (names, then prices, then VAT letters), so its plain text never has a name
  * and its price on one line. Here pieces at the same height become one row, left to right:
- * "Snack Peppers 007135 x" + "£1.29" + "2.58 A" → "Snack Peppers 007135 x £1.29 2.58 A".
+ * "Tinkle Pods 006952 x" + "£1.29" + "2.58 A" → "Tinkle Pods 006952 x £1.29 2.58 A".
  *
  * A tilted photo is straightened first (the median angle of the wide pieces); curved or creased
  * paper is followed by each row's own slope. A piece belongs to the row it overlaps most (at least

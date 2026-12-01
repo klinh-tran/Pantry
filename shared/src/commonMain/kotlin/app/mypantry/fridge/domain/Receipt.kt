@@ -159,7 +159,7 @@ object ReceiptText {
     /**
      * All the photos of one receipt or screen, top to bottom, as one list: where photos overlap the
      * repeated rows are dropped once, then identical lines are added together ("4 rows of Fresh Cut
-     * Chervil" → ×4). An overlap is two or more rows in a row the same, or a garbled edge row that
+     * Florrin" → ×4). An overlap is two or more rows in a row the same, or a garbled edge row that
      * matches the previous photo's last row (same price, nearly the same name or the same code end).
      * A single clean row that repeats is counted again: it may really be another one, and the total
      * check says if it isn't. The last total and count found are kept; discounts add up.
@@ -175,7 +175,7 @@ object ReceiptText {
             }
             if (overlap == 0 && all.isNotEmpty() && rows.firstOrNull()?.edge == true && sameRow(rows.first(), all.last())) overlap = 1
             rows = rows.drop(overlap)
-            // A garbled edge row that matches another row reads as that row ("Fresh Cut ChervU" → "Fresh Cut Chervil"), still "Check this".
+            // A garbled edge row that matches another row reads as that row ("Fresh Cut FlorrU" → "Fresh Cut Florrin"), still "Check this".
             val page2 = rows
             rows = rows.map { r ->
                 if (!r.edge) return@map r
@@ -215,7 +215,7 @@ object ReceiptText {
         return na.length >= 4 && editDistance(na, nb) <= 2
     }
 
-    /** The last 4 digits of an item code at the end of a line ("OUS3046" and "0073046" → "3046"). */
+    /** The last 4 digits of an item code at the end of a line ("OUS8213" and "0058213" → "8213"). */
     private fun codeEnd(raw: String): String? {
         val last = raw.trim().split(' ').lastOrNull() ?: return null
         val digits = last.map { c -> when (c) { 'O', 'o' -> '0'; 'I', 'l' -> '1'; else -> c } }.filter(Char::isDigit)
@@ -238,7 +238,7 @@ object ReceiptText {
     }
 
     /**
-     * Reads as garbled: an item code with letters inside it ("OUS3046"), or a short word in odd mixed
+     * Reads as garbled: an item code with letters inside it ("OUS8213"), or a short word in odd mixed
      * case ("ChU"; not "McCain").
      */
     private fun garbled(raw: String): Boolean = raw.split(' ').any { w ->
@@ -443,9 +443,9 @@ object ReceiptText {
             .filter { w -> w == "&" || w.count { it in oddSymbols } < w.count { it.isLetterOrDigit() } }
             .map { w -> w.filter { it !in oddSymbols } }.filter { it.isNotEmpty() }
         var t = words.joinToString(" ")
-            .replace(Regex("""(?<=\s)(\d{5,8})[A-Za-z]$"""), "$1") // a stray letter after the item code ("0071352l")
+            .replace(Regex("""(?<=\s)(\d{5,8})[A-Za-z]$"""), "$1") // a stray letter after the item code ("0069527l")
         repeat(3) {
-            t = t.replace(Regex("""\s+[x×@*]$"""), "") // "Snack Peppers 007135 x"
+            t = t.replace(Regex("""\s+[x×@*]$"""), "") // "Tinkle Pods 006952 x"
                 .replace(Regex("""\s+\d{3,}$"""), "") // trailing item code
                 .replace(Regex("""^\d{5,}\s+"""), "") // leading item code (Aldi style)
                 .trim()
